@@ -1,9 +1,8 @@
-import type { LiveActivityDtoOutput } from '@kondis/sdk';
-import type { BrowserContext, Page } from '@playwright/test';
-import { test as base, createRun, drawnCards, expect } from '../../browser/fixtures';
+import type { BrowserContext, Page, Route } from '@playwright/test';
+import { test as base, createRun, drawnCards, expect, headers, origin } from '../../browser/fixtures';
+import { discardRecording, shareRecording, startRecording } from '../../browser/live';
+import { png } from '../../fixtures/png';
 
-const origin = 'http://127.0.0.1:2396';
-const headers = { origin };
 const password = 'browser-test-password';
 
 /**
@@ -41,6 +40,17 @@ async function open(page: Page, path: string) {
 
 const follow = (page: Page, path: string) => page.locator(`aside a[href="${path}"]`).click();
 
+/**
+Follows a link and waits until the server has said whose session it is. Changing the session before that sends the page
+to the login page, or shows it the next account too early.
+*/
+async function visit(page: Page, path: string) {
+  const checked = page.waitForResponse('/api/v1/auth/me');
+  await follow(page, path);
+  await checked;
+  await expect(page).toHaveURL(`${origin}${path}`);
+}
+
 test('opens the next page without loading the account first', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/');
@@ -53,6 +63,14 @@ test('opens the next page without loading the account first', async ({ page, tab
   await expect(tab.getByRole('heading', { name: 'Ada Session' })).toBeVisible();
   await expect.poll(() => seen.filter((path) => path.endsWith('/auth/me'))).toHaveLength(1);
   expect(seen.filter((path) => path.endsWith('__data.json'))).toEqual([]);
+
+  // Searching stays on the page, so it asks nothing about the account.
+  await tab.getByRole('link', { name: 'Home', exact: true }).click();
+  await expect.poll(() => seen.filter((path) => path.endsWith('/auth/me'))).toHaveLength(2);
+  await tab.locator('[data-search-toggle]').first().click();
+  await tab.getByRole('textbox', { name: 'Search activities' }).fill('morning');
+  await expect(tab).toHaveURL(`${origin}/?search=morning`);
+  expect(seen.filter((path) => path.endsWith('/auth/me'))).toHaveLength(2);
 });
 
 for (const path of ['/you', '/best-efforts', '/people']) {
@@ -70,11 +88,52 @@ for (const path of ['/you', '/best-efforts', '/people']) {
   });
 }
 
-test('signs out on the way back when another tab signed out', async ({ page, tab }) => {
+test('leaves an ended session at once, also when the next page is slow @smoke', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/');
-  await follow(tab, '/people');
-  await expect(tab).toHaveURL(`${origin}/people`);
+  await tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers });
+  const slow = Promise.withResolvers<void>();
+  const asked = tab.waitForRequest(/\/best-efforts\/__data\.json/);
+  await tab.route(/\/best-efforts\/__data\.json/, async (route) => {
+    await slow.promise;
+    await route.abort();
+  });
+
+  await follow(tab, '/best-efforts');
+  await asked;
+  await expect(tab).toHaveURL(`${origin}/login`);
+  await expect(tab.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  slow.resolve();
+});
+
+test('keeps nothing of an ended session on screen', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/');
+  await tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers });
+  const slow = Promise.withResolvers<void>();
+  await tab.route(/\/login\/__data\.json/, async (route) => {
+    await slow.promise;
+    await route.continue();
+  });
+  const asked = tab.waitForRequest(/\/login\/__data\.json/);
+  await follow(tab, '/you');
+  await asked;
+  await expect(tab.locator('aside')).toHaveCount(0);
+  await expect(tab.locator('main')).toHaveCount(0);
+  slow.resolve();
+  await expect(tab.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+
+  const back = tab.waitForResponse(/__data\.json/);
+  await tab.goBack();
+  await back;
+  await expect(tab.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(tab.locator('aside')).toHaveCount(0);
+});
+
+test('signs out on the way back when another tab signed out @smoke', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  await open(tab, '/');
+  await visit(tab, '/people');
 
   const other = await tab.context().newPage();
   await open(other, '/');
@@ -87,11 +146,98 @@ test('signs out on the way back when another tab signed out', async ({ page, tab
   await expect(tab.locator('aside')).toHaveCount(0);
 });
 
-test('shows the new account when another tab signed in as someone else', async ({ page, tab }) => {
+for (const next of ['Bo', undefined] as const) {
+  test(`gives no waiting file to ${next ? 'someone else who signed in' : 'a session that ended'} @smoke`, async ({
+    page,
+    tab,
+  }) => {
+    await signIn(page, tab.context(), 'Ada');
+    // The first four never reach the server, and end when the test says so. The other two go to the server.
+    const sent: Route[] = [];
+    await tab.route('**/api/v1/upload/activity', async (route) => {
+      if (sent.length < 4) {
+        sent.push(route);
+      } else {
+        await route.continue();
+      }
+    });
+    const answers: number[] = [];
+    tab.on('response', (response) => {
+      if (response.url().endsWith('/upload/activity')) {
+        answers.push(response.status());
+      }
+    });
+    await open(tab, '/upload');
+    await tab.locator('input[type=file]').setInputFiles(
+      Array.from({ length: 6 }, (_, index) => ({
+        name: `${index}.gpx`,
+        mimeType: 'application/gpx+xml',
+        buffer: Buffer.from(`<gpx>${index}`),
+      })),
+    );
+    await expect.poll(() => sent.length).toBe(4);
+    await expect(tab.getByText('Queued', { exact: true })).toHaveCount(2);
+
+    // No page is opened, so nothing in the browser tells this tab about it.
+    await (next
+      ? signIn(page, tab.context(), next)
+      : tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers }));
+    await Promise.all(sent.map((route) => route.abort()));
+    await expect.poll(() => answers).toEqual(next ? [409, 409] : [401, 401]);
+    await (next
+      ? expect(tab.getByText('0 uploaded; 6 failed.')).toBeVisible()
+      : expect(tab).toHaveURL(`${origin}/login`));
+  });
+}
+
+for (const next of ['Bo', undefined] as const) {
+  test(`stops sending photos for ${next ? 'someone else who signed in' : 'a session that ended'}`, async ({
+    page,
+    tab,
+  }) => {
+    await signIn(page, tab.context(), 'Ada');
+    const activity = await createRun(tab, 'Run with photos', Date.now());
+    // The first photo never reaches the server. Its next try does, with the other session.
+    const sent: Route[] = [];
+    await tab.route('**/api/v1/activities/*/images?*', async (route) => {
+      if (route.request().method() === 'POST') {
+        sent.push(route);
+      }
+      if (route !== sent[0]) {
+        await route.fallback();
+      }
+    });
+    await open(tab, `/activities/${activity.id}`);
+    await tab.locator('input[type=file][multiple]').setInputFiles(
+      Array.from({ length: 3 }, (_, index) => ({
+        name: `${index}.png`,
+        mimeType: 'image/png',
+        buffer: png(index),
+      })),
+    );
+    await expect.poll(() => sent.length).toBe(1);
+    await (next
+      ? signIn(page, tab.context(), next)
+      : tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers }));
+    await sent[0].abort();
+
+    await expect(tab.getByText('Could not upload 0.png, 1.png, 2.png.')).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Try again', exact: true })).toBeHidden();
+    expect(sent).toHaveLength(2);
+
+    await follow(tab, '/you');
+    await (next
+      ? expect(tab.getByRole('heading', { name: `${next} Session` })).toBeVisible()
+      : expect(tab).toHaveURL(`${origin}/login`));
+    await expect(tab.getByText('Could not upload')).toHaveCount(0);
+  });
+}
+
+test('shows the new account when another tab signed in as someone else @smoke', async ({ page, tab }) => {
   await signIn(page, tab.context(), 'Ada');
   await open(tab, '/you');
   await expect(tab.getByRole('heading', { name: 'Ada Session' })).toBeVisible();
-  await follow(tab, '/people');
+  await visit(tab, '/people');
   await signIn(page, tab.context(), 'Bo');
 
   await follow(tab, '/you');
@@ -108,8 +254,7 @@ for (const next of ['Bo', undefined] as const) {
     await createRun(tab.context(), 'Run of Ada', Date.now());
     await open(tab, '/');
     await expect(tab.locator('.activity-card').first()).toContainText('Run of Ada');
-    await follow(tab, '/people');
-    await expect(tab).toHaveURL(`${origin}/people`);
+    await visit(tab, '/people');
 
     await tab.context().clearCookies();
     if (next) {
@@ -123,6 +268,28 @@ for (const next of ['Bo', undefined] as const) {
     expect(drawn).toEqual([]);
   });
 }
+
+test('does not add the feed that someone else scrolled to that of the next account', async ({ page, tab }) => {
+  await signIn(page, tab.context(), 'Ada');
+  const runs = Array.from({ length: 45 }, (_, index) => index);
+  await Promise.all(runs.map((run) => createRun(tab.context(), `Run of Ada ${run}`, Date.now() - run * 60_000)));
+  await open(tab, '/');
+  const cards = tab.locator('.activity-card');
+  await expect(async () => {
+    await tab.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    expect(await cards.count()).toBeGreaterThan(20);
+  }).toPass();
+  await visit(tab, '/people');
+
+  await signIn(page, tab.context(), 'Bo');
+  await Promise.all(runs.map((run) => createRun(tab.context(), `Run of Bo ${run}`, Date.now() - run * 60_000)));
+  await tab.reload();
+  await expect(tab.locator('html[data-hydrated]')).toBeAttached();
+  await tab.goBack();
+  await expect(cards.filter({ hasText: 'Run of Bo' }).first()).toBeAttached();
+  await tab.waitForTimeout(500);
+  await expect(cards.filter({ hasText: 'Run of Ada' })).toHaveCount(0);
+});
 
 test('refuses an admin page to an account that is no admin', async ({ page, tab, authState }) => {
   await tab.context().addCookies(authState.cookies);
@@ -171,13 +338,8 @@ test('stays signed in while the server restarts', async ({ page, tab }) => {
 });
 
 test('keeps a shared recording apart from the app', async ({ page, tab }) => {
-  const created = await page.request.post('/api/v1/live-activities', {
-    headers,
-    data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
-  });
-  const { id } = (await created.json()) as LiveActivityDtoOutput;
-  const share = await page.request.post(`/api/v1/live-activities/${id}/share`, { headers });
-  const { token } = (await share.json()) as { token: string };
+  const id = await startRecording(page);
+  const token = await shareRecording(page, id);
   try {
     // Signed in: the way home has the app around it, and the way back has not.
     await open(page, `/live/${token}`);
@@ -199,6 +361,6 @@ test('keeps a shared recording apart from the app', async ({ page, tab }) => {
     await expect(tab.getByRole('heading', { name: 'Run in progress' })).toBeVisible();
     await expect(tab.locator('aside')).toHaveCount(0);
   } finally {
-    await page.request.delete(`/api/v1/live-activities/${id}`, { headers });
+    await discardRecording(page, id);
   }
 });

@@ -81,13 +81,18 @@ public enum BestEffortText {
 
     /// The catalog key and arguments of the line under a medalled effort, such as "New 2nd best of 2026".
     public static func achievementText(_ effort: BestEffort) -> (key: String, arguments: [String])? {
-        switch (effort.overallRank, effort.yearRank) {
+        rankText(overallRank: effort.overallRank, yearRank: effort.yearRank, year: effort.year)
+    }
+
+    /// The place of an effort in the top three: of all time, or else within its [year].
+    public static func rankText(overallRank: Int, yearRank: Int, year: Int) -> (key: String, arguments: [String])? {
+        switch (overallRank, yearRank) {
         case (1, _): ("new_best_all_time", [])
         case (2, _): ("new_second_best_all_time", [])
         case (3, _): ("new_third_best_all_time", [])
-        case (_, 1): ("new_best_year", [String(effort.year)])
-        case (_, 2): ("new_second_best_year", [String(effort.year)])
-        case (_, 3): ("new_third_best_year", [String(effort.year)])
+        case (_, 1): ("new_best_year", [String(year)])
+        case (_, 2): ("new_second_best_year", [String(year)])
+        case (_, 3): ("new_third_best_year", [String(year)])
         default: nil
         }
     }
@@ -139,13 +144,16 @@ public enum BestEffortText {
     }
 
     /// A history's efforts by year, newest year first, each newest first with that year's best beside it.
-    public static func years(_ efforts: [BestEffortHistoryEffort]) -> [BestEffortYear] {
+    public static func years(
+        _ efforts: [BestEffortHistoryEffort],
+        date: (BestEffortHistoryEffort) -> Date? = { KondisDate.parse($0.startedAt) }
+    ) -> [BestEffortYear] {
         Dictionary(grouping: efforts, by: \.year)
             .sorted { $0.key > $1.key }
             .compactMap { entry -> BestEffortYear? in
                 guard let best = entry.value.min(by: { $0.yearRank < $1.yearRank }) else { return nil }
                 let newestFirst = entry.value
-                    .map { (effort: $0, at: KondisDate.parse($0.startedAt) ?? .distantPast) }
+                    .map { (effort: $0, at: date($0) ?? .distantPast) }
                     .sorted { $0.at > $1.at }
                 return BestEffortYear(year: entry.key, efforts: newestFirst.map(\.effort), best: best)
             }

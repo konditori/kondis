@@ -10,5 +10,7 @@ export abstract class ConfigRepository {
   abstract get demoMode(): boolean;
   abstract get setupToken(): string | undefined;
   abstract get trustProxyHeaders(): boolean;
+  // Whether the server is a Worker on Cloudflare's network, which sets CF-Connecting-IP itself.
+  abstract get runsOnCloudflare(): boolean;
   abstract get webProxySecret(): string | undefined;
 }

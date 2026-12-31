@@ -11,11 +11,14 @@
   import LiftBadge from "./LiftBadge.svelte";
   import SetGlyph from "./SetGlyph.svelte";
 
-  type Summary = NonNullable<Activity["strength"]>;
+  type Finished = NonNullable<Activity["strength"]>;
+  type Summary = Pick<Finished, "exercises" | "weightUnit" | "year"> & {
+    records: readonly Pick<Finished["records"][number], "exerciseId">[];
+  };
   type Lift = Summary["exercises"][number];
   type LiftSet = Lift["sets"][number];
 
-  /* Each lift in a finished workout, laid out on the same grid as the stats above it, with a drawing of
+  /* Each lift done in a workout, laid out on the same grid as the stats above it, with a drawing of
      its heaviest weight and the sets done at it. */
   let {
     summary,

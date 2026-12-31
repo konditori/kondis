@@ -25,14 +25,30 @@ const secretsMatch = (presented: string, expected: string): boolean => {
 const isAddress = (value: string | undefined): value is string =>
   !!value && value.length <= 64 && /^[\da-f.:]+$/i.test(value);
 
+export type ClientAddressConfig = {
+  trustProxyHeaders?: boolean;
+  runsOnCloudflare?: boolean;
+  webProxySecret?: string;
+};
+
+/**
+ * The address the trusted proxy in front of the server saw. On Workers, Cloudflare itself sets
+ * CF-Connecting-IP. Anywhere else the caller can send that header, so only the last X-Forwarded-For
+ * entry counts: the one that the proxy next to the server wrote, whether it replaces the header or
+ * appends to what the caller sent. Cloudflare Tunnel appends as well.
+ */
+const proxiedAddress = (context: RequestClientContext, runsOnCloudflare?: boolean): string | undefined =>
+  runsOnCloudflare
+    ? context.req.header('CF-Connecting-IP')
+    : context.req.header('X-Forwarded-For')?.split(',').at(-1)?.trim();
+
 /**
  * Returns the caller's address, or undefined when no trusted address is available. Callers must
  * not pool undefined into one shared per-client bucket.
  */
 export const requestClientId = (
   context: RequestClientContext,
-  trustProxyHeaders: boolean,
-  webProxySecret?: string,
+  { trustProxyHeaders, runsOnCloudflare, webProxySecret }: ClientAddressConfig,
 ): string | undefined => {
   const presented = context.req.header(WEB_PROXY_SECRET_HEADER);
   if (webProxySecret && presented && secretsMatch(presented, webProxySecret)) {
@@ -42,9 +58,6 @@ export const requestClientId = (
     }
   }
   const socketAddress = context.env?.incoming?.socket?.remoteAddress;
-  const forwardedFor = context.req.header('X-Forwarded-For')?.split(',', 1)[0]?.trim();
-  const candidate = trustProxyHeaders
-    ? context.req.header('CF-Connecting-IP') || forwardedFor || socketAddress
-    : socketAddress;
+  const candidate = (trustProxyHeaders && proxiedAddress(context, runsOnCloudflare)) || socketAddress;
   return isAddress(candidate) ? candidate : undefined;
 };

@@ -11,17 +11,15 @@ The native Android client for Kondis. It is an offline-friendly Jetpack Compose 
 - Configurable self-hosted server URL and unit preference through DataStore
 - Light/dark Material 3 UI, edge-to-edge layout, adaptive icon, and Navigation 3 state restoration
 
-This is the greenfield foundation, not yet a feature-complete Strava replacement. Planned product areas include resumable upload work, crash-safe recording checkpoints, Health Connect, sensors, richer analysis, editing, social/group features, and Wear OS.
+This is the greenfield foundation, not yet a feature-complete Strava replacement. Planned product areas include resumable upload work, Health Connect, sensors, richer analysis, editing, social/group features, and Wear OS.
 
 ## Toolchain
 
 - Android Studio with JDK 17 or newer (JDK 21 is recommended)
 - Android SDK 37
-- Gradle 9.8 / Android Gradle Plugin 9.4
-- Kotlin 2.4 with the Compose compiler plugin
 - Minimum Android version: Android 8.0 (API 26)
 
-Versions are pinned in [`gradle/libs.versions.toml`](gradle/libs.versions.toml). The project uses stable releases rather than alpha or beta artifacts.
+The versions of Kotlin, the Android Gradle Plugin and the libraries are pinned in [`gradle/libs.versions.toml`](gradle/libs.versions.toml), and that of Gradle in [`gradle/wrapper/gradle-wrapper.properties`](gradle/wrapper/gradle-wrapper.properties). The project uses stable releases rather than alpha or beta artifacts.
 
 ## Run locally
 
@@ -42,7 +40,8 @@ Debug builds install as **Kondis Dev** (`org.kondis.app.dev`), so they sit next 
 
 Enter the self-hosted server URL on the sign-in screen. The app does not assume a default deployment.
 
-Plain HTTP is supported for local self-hosting. Use HTTPS whenever traffic leaves a trusted local network.
+Kondis Dev also connects over plain HTTP, for a server on your own computer or local network. The release app
+only connects over HTTPS.
 
 ## Verify
 
@@ -63,10 +62,11 @@ Use `./gradlew ktlintFormat` to automatically fix most Kotlin formatting failure
 
 The Android GitHub Actions workflow runs ktlint, Android lint, unit tests, an emulator end-to-end sync
 test, and both debug and minified release builds. Kotlin compiler warnings and Android lint warnings fail
-the build. Gradle deprecation warnings are logged without failing CI because AGP and KSP still use APIs
-deprecated by Gradle 9.8. Successful builds on `main` publish a downloadable debug APK in the workflow run.
+the build. Gradle deprecation warnings are logged without failing CI because AGP and KSP still use deprecated APIs.
+Successful builds on `main` publish a downloadable debug APK in the workflow run.
 
-In GitHub branch protection, require the `Android / Lint, Test & Build` status check before merging.
+In GitHub branch protection, require the `Lint`, `Unit tests`, `Build` and `Emulator E2E` checks of the Android
+workflow before merging.
 Dependabot checks the Gradle and GitHub Actions dependencies weekly and opens grouped update pull requests.
 
 Successful builds on `main` also sign both apps and publish them as a prerelease of their own, tagged
@@ -118,7 +118,7 @@ Compose screens → Hilt ViewModels → repositories → Retrofit / Room / DataS
 - Retrofit models mirror `../open-api/kondis-openapi-specs.json`; unknown response fields are tolerated for forward compatibility.
 - Navigation 3 owns a serializable back stack, including activity detail keys.
 - The recording service owns location updates while a workout is active. It requires precise location and uses a low-importance foreground notification.
-- Server URL and unit system are user-owned settings; the default URL is supplied through `BuildConfig`.
+- Server URL and unit system are user-owned settings; the server URL has no default.
 
 Keep Android-specific behavior inside `data`, `recording`, and `ui` packages. Introduce additional Gradle modules when independent feature ownership or build performance makes the boundary useful; a single module keeps this first vertical slice easy to change.
 
@@ -142,4 +142,4 @@ On the Cloudflare Access side, enable Managed OAuth on the application and add `
 
 Starting a workout must happen while the app is visible. Android then allows the location foreground service to continue through screen-off and background use. Finishing writes a GPX file to private app storage and queues the workout in Room. WorkManager uploads queued files when connectivity is available; a failed upload leaves both the GPX and the local workout visible until a later retry succeeds.
 
-The next reliability milestone should checkpoint active recordings to disk, so process death during an active workout is fully covered.
+An active recording is also saved to private app storage as it goes, so it continues or can be saved if Android ends the app.

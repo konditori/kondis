@@ -114,6 +114,15 @@ class MatchedRouteEffortsTest {
     }
 
     @Test
+    fun `an activity that came twice counts once`() {
+        val fast = run("b", "2025-06-01T08:00:00Z", 3.5)
+        val route = efforts("a", run("a", "2025-05-01T08:00:00Z", 3.0), fast, fast)
+
+        assertEquals(listOf("a", "b"), route.efforts.map { it.activity.id })
+        assertEquals(listOf(2, 1), route.efforts.map { it.overallRank })
+    }
+
+    @Test
     fun `no history gives no efforts`() {
         val route = MatchedRouteEfforts.of(null)
 

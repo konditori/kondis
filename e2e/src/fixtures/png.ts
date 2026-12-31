@@ -1,6 +1,6 @@
 import { deflateSync } from 'node:zlib';
 
-export function png(seed: number): Buffer {
+export function png(seed: number, width = 32, height = 24): Buffer {
   const chunk = (name: string, data: Buffer) => {
     const payload = Buffer.concat([Buffer.from(name), data]);
     let crc = 0xff_ff_ff_ff;
@@ -16,8 +16,6 @@ export function png(seed: number): Buffer {
     checksum.writeUInt32BE((crc ^ 0xff_ff_ff_ff) >>> 0);
     return Buffer.concat([size, payload, checksum]);
   };
-  const width = 32;
-  const height = 24;
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);

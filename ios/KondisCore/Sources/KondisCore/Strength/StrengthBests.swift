@@ -207,14 +207,18 @@ public struct StrengthChartPoint: Hashable, Sendable {
 
 /// The points of a lift's progress chart, oldest first, each with its workout: the heaviest working set of each
 /// session [byWeight], leaving out sessions with none, else the estimated max of each workout that has one.
-public func strengthProgress(_ detail: ExerciseDetail, byWeight: Bool) -> [StrengthChartPoint] {
+public func strengthProgress(
+    _ detail: ExerciseDetail,
+    byWeight: Bool,
+    date: (String) -> Date? = KondisDate.parse
+) -> [StrengthChartPoint] {
     let points: [StrengthChartPoint] = byWeight
         ? detail.sessions.compactMap { session in
-            guard let kg = heaviestWorkingKg(session), let at = KondisDate.parse(session.startedAt) else { return nil }
+            guard let kg = heaviestWorkingKg(session), let at = date(session.startedAt) else { return nil }
             return StrengthChartPoint(workoutId: session.workoutId, point: ProgressPoint(at: at, value: kg))
         }
         : detail.e1rmSeries.compactMap { estimate in
-            KondisDate.parse(estimate.startedAt).map {
+            date(estimate.startedAt).map {
                 StrengthChartPoint(workoutId: estimate.workoutId, point: ProgressPoint(at: $0, value: estimate.e1rm))
             }
         }
@@ -228,9 +232,9 @@ public func strengthProgressPoints(_ detail: ExerciseDetail, byWeight: Bool) -> 
 }
 
 /// The newest estimated max on record.
-public func latestE1rm(_ detail: ExerciseDetail) -> E1rmPoint? {
+public func latestE1rm(_ detail: ExerciseDetail, date: (String) -> Date? = KondisDate.parse) -> E1rmPoint? {
     detail.e1rmSeries.max {
-        (KondisDate.parse($0.startedAt) ?? .distantPast) < (KondisDate.parse($1.startedAt) ?? .distantPast)
+        (date($0.startedAt) ?? .distantPast) < (date($1.startedAt) ?? .distantPast)
     }
 }
 

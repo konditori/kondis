@@ -41,7 +41,6 @@ const { generateCloudflareConfig, generateQueueExecutorConfig, parseJsonc } =
       environment: string;
       hyperdriveId: string;
       nodeProcessorEnabled?: boolean;
-      demoMode?: boolean;
     }): GeneratedConfig;
     generateQueueExecutorConfig(input: {
       baseConfig: Record<string, unknown>;
@@ -101,72 +100,6 @@ describe('generateCloudflareConfig', () => {
       ...CRON_JOBS.filter(({ item }) => CLOUD_JOB_CONSUMER[item.name] === 'worker').map(({ cron }) => cron),
       '* * * * *',
     ]);
-  });
-
-  it('enables anonymous read-only demo access in demo mode', () => {
-    const config = generateCloudflareConfig({
-      baseConfig: {
-        name: 'kondis-demo-api',
-        main: 'src/cloudflare/entrypoint.ts',
-        durable_objects: {
-          bindings: [
-            { name: 'DEMO_LIVE_TRACKER', class_name: 'DemoLiveTracker' },
-            { name: 'REALTIME', class_name: 'RealtimeDurableObject' },
-          ],
-        },
-        migrations: [
-          { tag: 'demo-live-tracker-v1', new_sqlite_classes: ['DemoLiveTracker'] },
-          { tag: 'demo-live-tracker-v2', new_sqlite_classes: ['RealtimeDurableObject'] },
-        ],
-        services: [{ binding: 'DEMO_LIVE_INGESTION', service: 'kondis-demo-api' }],
-        triggers: { crons: ['* * * * *'] },
-      },
-      environment: 'demo',
-      hyperdriveId: 'd'.repeat(32),
-      demoMode: true,
-    });
-
-    expect(config.name).toBe('kondis-demo-api');
-    expect(config.vars).toEqual({
-      KONDIS_CLOUD_NODE_PROCESSOR_ENABLED: 'false',
-      KONDIS_DEMO_MODE: 'true',
-    });
-    expect(config).not.toHaveProperty('r2_buckets');
-    expect(config).not.toHaveProperty('queues');
-    expect(config).not.toHaveProperty('triggers');
-    expect(config.services).toEqual([{ binding: 'DEMO_LIVE_INGESTION', service: 'kondis-demo-api' }]);
-    expect(config.durable_objects).toEqual({
-      bindings: [
-        { name: 'DEMO_LIVE_TRACKER', class_name: 'DemoLiveTracker' },
-        { name: 'REALTIME', class_name: 'RealtimeDurableObject' },
-      ],
-    });
-    expect(config.migrations).toEqual([
-      { tag: 'demo-live-tracker-v1', new_sqlite_classes: ['DemoLiveTracker'] },
-      { tag: 'demo-live-tracker-v2', new_sqlite_classes: ['RealtimeDurableObject'] },
-    ]);
-  });
-
-  it('isolates a PR demo Worker while retaining demo behavior', () => {
-    const config = generateCloudflareConfig({
-      baseConfig: {
-        name: 'kondis-demo-api',
-        main: 'src/cloudflare/entrypoint.ts',
-        services: [{ binding: 'DEMO_LIVE_INGESTION', service: 'kondis-demo-api' }],
-      },
-      environment: 'pr-42',
-      hyperdriveId: 'e'.repeat(32),
-      demoMode: true,
-    });
-
-    expect(config.name).toBe('kondis-demo-api-pr-42');
-    expect(config.vars).toEqual({
-      KONDIS_CLOUD_NODE_PROCESSOR_ENABLED: 'false',
-      KONDIS_DEMO_MODE: 'true',
-    });
-    expect(config.services).toEqual([{ binding: 'DEMO_LIVE_INGESTION', service: 'kondis-demo-api-pr-42' }]);
-    expect(config).not.toHaveProperty('r2_buckets');
-    expect(config).not.toHaveProperty('queues');
   });
 
   it('enables Node-owned schedules only when the cloud processor is ready', () => {

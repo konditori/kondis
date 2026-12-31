@@ -11,11 +11,13 @@ The demo environment runs on Cloudflare; see the [Cloudflare deployment guide](.
 The web and api workers serving the demo site have been deployed with `KONDIS_DEMO_MODE=true` which does the following:
 
 - No authentication, it automatically logs in as the demo user John Doe
-- POST and PUT requests are disabled and return 403
+- It is read-only. Requests with a method other than GET, HEAD or OPTIONS return 405, except on the MCP endpoint, which takes POST
 - No R2 storage, all images are statically deployed in the frontend
 - No job queues, all activities are prepopulated
 
-The demo environment has a number of sample activities loaded, including photos, comments, and likes by other (faked) users. In addition, there is a live ride on top of the page where you can follow the bike progress. The live run is done with a Durable Object that sends a new data point every 10 seconds.
+The demo environment has a number of sample activities loaded, including photos, comments, and likes by other (faked) users. Some of them are barbell workouts, so the strength records and progress curves have something to show.
+
+In addition, there are two live activities on top of the page: a ride where you can follow the bike progress, and a strength workout by one of the people John follows. A Durable Object drives both. It sends a new data point for the ride every 10 seconds, and the same tick checks off the sets of the strength workout that are due. The workout is a fixed plan that follows the clock, so it needs no state of its own. When it is over, it is discarded and a new one starts.
 
 The web frontend has static content only, and the activity photos are intentionally stored in there instead of something else like R2. We do this by statically generating all activity IDs on provisioning and then mapping the images to the same id.
 

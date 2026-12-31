@@ -49,6 +49,8 @@ import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isPaceSport
+import app.kondis.model.localStart
 import app.kondis.strength.StrengthBanner
 import app.kondis.strength.WorkoutLifts
 import app.kondis.strength.strengthBanner
@@ -56,6 +58,7 @@ import app.kondis.strength.weightIn
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -68,6 +71,7 @@ fun ActivityCard(
     units: UnitSystem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    viewerId: String? = null,
     onLike: () -> Unit = {},
     onLoadImage: LoadImage = { _, _ -> null },
 ) {
@@ -132,7 +136,6 @@ fun ActivityCard(
         }
         Hairline(Modifier.padding(top = 16.dp))
         val metrics = activity.metrics
-        val isPace = activity.sport.contains("run") || activity.sport == "walk" || activity.sport == "hike"
         StatStrip(
             activity.strength?.let { strength ->
                 listOf(
@@ -145,7 +148,7 @@ fun ActivityCard(
                 )
             } ?: listOf(
                 StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
-                if (isPace) {
+                if (isPaceSport(activity.sport)) {
                     StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
                 } else {
                     StatItem(tr("speed"), formatSpeed(metrics?.avgSpeed, units))
@@ -160,7 +163,9 @@ fun ActivityCard(
         val effort = activity.personalRecord()
         val strengthBanner = if (effort == null) activity.strength?.let { strengthBanner(it, units) } else null
         val hasBanner = effort != null || strengthBanner != null
-        ActivityCardBanner(effort, strengthBanner)
+        // An activity that names no owner, such as one still on this phone, is the viewer's.
+        val owner = activity.userId ?: activity.athlete?.id
+        ActivityCardBanner(effort, strengthBanner, own = owner == null || owner == viewerId)
         ActivityCardVisuals(activity, onLoadImage)
         activity.strength?.takeIf { it.exercises.isNotEmpty() }?.let { strength ->
             // With no photos between them, a line keeps the lifts from reading as part of the banner.
@@ -239,12 +244,13 @@ fun UserAvatar(
 private fun AchievementBadges(activity: Activity) {
     val visibleAchievements = distinctAchievementEfforts(activity.topBestEfforts.orEmpty())
     if (visibleAchievements.isEmpty()) return
+    val year = (activity.localStart() ?: LocalDateTime.now()).year
     Row(
         modifier = Modifier.padding(start = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        visibleAchievements.forEach { effort -> AchievementBadge(effort) }
+        visibleAchievements.forEach { effort -> AchievementBadge(effort, year) }
         activity.achievementCount?.let { count ->
             if (shouldShowAchievementCount(count, activity.topBestEfforts.orEmpty())) {
                 Text(
@@ -280,6 +286,7 @@ private fun feedDate(instant: String): String {
 private fun ActivityCardBanner(
     effort: BestEffortSummary?,
     strengthBanner: StrengthBanner?,
+    own: Boolean,
 ) {
     if (effort == null && strengthBanner == null) return
     Hairline()
@@ -290,7 +297,7 @@ private fun ActivityCardBanner(
     ) {
         if (effort != null) {
             AchievementMedal(effort.overallRank, showRank = true)
-            Text(achievementText(effort), style = MaterialTheme.typography.titleSmall)
+            Text(achievementText(effort, own), style = MaterialTheme.typography.titleSmall)
         } else if (strengthBanner != null) {
             // A year's best has no all-time rank to print, so its medal carries only a 2 or a 3.
             AchievementMedal(strengthBanner.rank, showRank = strengthBanner.record || strengthBanner.rank > 1)

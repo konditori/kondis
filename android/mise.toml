@@ -1,7 +1,7 @@
 [tasks.format]
 description = "Check Kotlin formatting"
 dir = "{{ config_root }}"
-run = "./gradlew ktlintFormat"
+run = "./gradlew ktlintCheck"
 
 [tasks.check]
 description = "Check Kotlin style"
@@ -18,7 +18,6 @@ description = "Run Android lint"
 dir = "{{ config_root }}"
 run = """
 ./gradlew $GRADLE_ARGS \
-	-Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts" \
 	:app:lintDebug
 """
 
@@ -27,7 +26,6 @@ description = "Run Android unit tests"
 dir = "{{ config_root }}"
 run = """
 ./gradlew $GRADLE_ARGS \
-	-Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts" \
 	:app:testDebugUnitTest
 """
 
@@ -36,7 +34,6 @@ description = "Run emulator tests and print failure details"
 dir = "{{ config_root }}"
 run = """
 ./gradlew $GRADLE_ARGS --stacktrace \
-	-Djavax.net.ssl.trustStore="$JAVA_HOME/lib/security/cacerts" \
 	:app:connectedDebugAndroidTest || {
 	echo "==== Instrumented test failure details ===="
 	find app/build/outputs/androidTest-results app/build/reports/androidTests -type f \\( -name '*.xml' -o -name '*.html' -o -name '*.txt' \\) -print 2>/dev/null || true

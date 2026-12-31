@@ -72,6 +72,12 @@
   let counting = $state<number | null>(null);
   let countText = $state("");
   let countUnlimited = $state(true);
+  const countValid = $derived(
+    countUnlimited ||
+      (countText.trim() !== "" &&
+        Math.round(Number(countText)) >= 0 &&
+        Math.round(Number(countText)) <= 99),
+  );
 
   const gyms = $derived(gymsOf(store));
   const kit = $derived(
@@ -80,10 +86,8 @@
   const gym = $derived(kit.gym);
   const bar = $derived(pickedBar ?? kit.weight);
   const value = $derived(Number(target.replace(",", ".")) || 0);
+  const kg = $derived(fromUnit(value, unit));
   const load = $derived(loadPlates(value, bar, kit.plates, kit.collars));
-  const unitLabel = $derived(
-    t(unit === "lb" ? "strength_unit_lb" : "strength_unit_kg"),
-  );
   const sameUnit = $derived(gyms.filter((one) => one.unit === unit));
 
   function close() {
@@ -114,9 +118,8 @@
   }
 
   function saveCount() {
-    if (!gym || counting === null) return;
+    if (!gym || counting === null || !countValid) return;
     const count = Math.round(Number(countText));
-    if (!countUnlimited && !(count >= 0 && count <= 99)) return;
     const weight = counting;
     counting = null;
     void changeGym({
@@ -269,7 +272,7 @@
                 style:background={look.fill}
                 style:border-color={look.edge}
                 style:color={look.text}
-                aria-label={`${formatKg(plate.weight)} ${unitLabel}, ${t("strength_plate_count")}: ${plate.count ?? "∞"}`}
+                aria-label={`${formatKg(plate.weight)} ${unit}, ${t("strength_plate_count")}: ${plate.count ?? "∞"}`}
                 onclick={() => openCount(plate.weight)}
                 >{formatKg(plate.weight)}</button
               >
@@ -349,8 +352,7 @@
         {#if gym}<button
             type="button"
             class="gym-line"
-            onclick={() => (view = "setup")}
-            >{gymName(gym)} · {unitLabel}</button
+            onclick={() => (view = "setup")}>{gymName(gym)} · {unit}</button
           >{/if}
       </section>
 
@@ -370,7 +372,7 @@
               <span class="label">{t("strength_bar")}</span>
               <span class="times">× 1</span>
               {@render barGlyph()}
-              <span class="weight">{formatKg(bar)} {unitLabel}</span>
+              <span class="weight">{formatKg(bar)} {unit}</span>
             </li>
             {#each load.perSide as plate (plate.weightKg)}
               {@const look = plateLook(
@@ -388,9 +390,7 @@
                   style:color={look.text}
                   aria-hidden="true"
                 ></span>
-                <span class="weight"
-                  >{formatKg(plate.weightKg)} {unitLabel}</span
-                >
+                <span class="weight">{formatKg(plate.weightKg)} {unit}</span>
               </li>
             {/each}
             {#if kit.collars > 0}
@@ -398,7 +398,7 @@
                 <span class="label">{t("strength_collars")}</span>
                 <span class="times">× 1</span>
                 <span class="collar-glyph">{@render collarIcon()}</span>
-                <span class="weight">{formatKg(kit.collars)} {unitLabel}</span>
+                <span class="weight">{formatKg(kit.collars)} {unit}</span>
               </li>
             {/if}
           </ul>
@@ -417,7 +417,7 @@
         class="apply"
         onsubmit={(event) => {
           event.preventDefault();
-          onapply(fromUnit(value, unit), unit);
+          onapply(kg, unit);
           close();
         }}
       >
@@ -428,11 +428,15 @@
               class="text-right text-xl font-semibold tabular-nums"
               bind:value={target}
             />
-            <InputGroup.Addon align="end">{unitLabel}</InputGroup.Addon>
+            <InputGroup.Addon align="end">{unit}</InputGroup.Addon>
           </InputGroup>
         </div>
-        <Button type="submit" variant="primary" size="lg" class="h-11"
-          >{t("strength_update_set")}</Button
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          class="h-11"
+          disabled={kg < 0 || kg > 2000}>{t("strength_update_set")}</Button
         >
       </form>
     </div>
@@ -443,7 +447,7 @@
 {#if counting !== null}
   <Dialog
     open
-    title={`${formatKg(counting)} ${unitLabel}`}
+    title={`${formatKg(counting)} ${unit}`}
     onOpenChange={(next: boolean) => {
       if (!next) counting = null;
     }}
@@ -470,7 +474,9 @@
         <Button variant="secondary" onclick={() => (counting = null)}
           >{t("common_cancel")}</Button
         >
-        <Button type="submit" variant="primary">{t("done")}</Button>
+        <Button type="submit" variant="primary" disabled={!countValid}
+          >{t("done")}</Button
+        >
       </div>
     </form>
   </Dialog>
@@ -539,7 +545,7 @@
     font-weight: 600;
   }
   .info {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
   .section-head {
     display: flex;
@@ -566,12 +572,12 @@
   }
   .gym-line {
     margin-top: 0.5rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
     cursor: pointer;
   }
   .gym-line:hover {
-    color: var(--color-kumo-default);
+    color: var(--text-color-kumo-default);
     text-decoration: underline;
   }
   .summary {
@@ -603,7 +609,7 @@
     clip-path: inset(50%);
   }
   .times {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
   }
   .weight {
@@ -619,7 +625,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    color: var(--color-kumo-danger, var(--danger));
+    color: var(--text-color-kumo-danger);
     font-weight: 600;
   }
   .stock {

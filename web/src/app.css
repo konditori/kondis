@@ -1,6 +1,7 @@
 @import "../../packages/theme/tokens.css";
-@import "leaflet/dist/leaflet.css";
 @import "tailwindcss" source(none);
+/* Over the reset, and under map.css. */
+@import "leaflet/dist/leaflet.css" layer(components);
 @import "./lib/styles/fonts.css";
 @import "./lib/styles/kumo.css";
 @import "./lib/styles/map.css";
@@ -26,7 +27,6 @@
   --color-page: var(--page);
   --color-shell: var(--shell);
   --color-like: var(--like);
-  --color-like-soft: var(--like-soft);
   --color-medal-gold: var(--medal-gold);
   --color-medal-gold-soft: var(--medal-gold-soft);
   --color-medal-silver: var(--medal-silver);
@@ -34,8 +34,6 @@
   --color-chart-route: var(--chart-route);
   --color-chart-heart: var(--chart-heart);
   --color-chart-power: var(--chart-power);
-  --color-chart-fastest: var(--chart-fastest);
-  --color-chart-slowest: var(--chart-slowest);
 }
 
 /*
@@ -43,10 +41,6 @@
  * so one mapping covers light and dark.
  */
 :root {
-  /* The shared tokens default to Inter; the app is set in Familjen Grotesk. */
-  --font-body: var(--font-sans);
-  --font-display: var(--font-sans);
-
   /* Filled actions carry white text, so they use a deeper orange than the
      signal color to keep WCAG AA contrast. */
   --accent-fill: #b0460d;
@@ -134,4 +128,47 @@
 [data-dialog-overlay],
 [data-dialog-content] {
   z-index: 50;
+}
+
+/*
+ * Behind an open menu, select or dialog, bits-ui sets `pointer-events: none` and `--scrollbar-width` on the body. Every
+ * element inherits them, so the browser would restyle the whole page on opening and again on closing. The page's own
+ * element in app.html keeps `pointer-events: auto` to stop that, and this layer blocks the page in its place. It is part
+ * of the root element, which gets the clicks beside a menu either way. It is always there: Firefox lays out the whole
+ * page again when it appears.
+ */
+:root::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 49; /* Over the page, under menus and dialogs. */
+  pointer-events: none;
+}
+:root:has(> body[style*="pointer-events: none"])::after {
+  pointer-events: auto;
+}
+@property --scrollbar-width {
+  syntax: "*";
+  inherits: false;
+}
+
+/*
+ * The body itself must not change either: in Safari a new value on it restyles every element, also when the page's own
+ * element does not inherit it. So the lock stays in the style attribute, where the rule above looks for it. The same goes
+ * for the `user-select: none` that bits-ui sets on each press in a menu or dialog, so that a selection cannot leave it:
+ * the layer above already sees to that. A popover does not block the page and needs the `none`, except on a touch screen,
+ * where moving a finger scrolls and never selects.
+ */
+body {
+  pointer-events: auto !important;
+}
+body[style*="pointer-events: none"] {
+  -webkit-user-select: initial !important; /* The build adds no prefix to `initial`. */
+  user-select: initial !important;
+}
+@media (pointer: coarse) {
+  body {
+    -webkit-user-select: initial !important;
+    user-select: initial !important;
+  }
 }

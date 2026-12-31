@@ -59,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
@@ -284,7 +286,10 @@ internal fun PhotoOrderList(
                                     .zIndex(if (dragging) 1f else 0f)
                                     .then(
                                         if (dragging) {
-                                            Modifier.onGloballyPositioned { draggedBase = it.boundsInRoot() }
+                                            // Not cut off at the screen's edge, which it leaves as the list scrolls.
+                                            Modifier.onGloballyPositioned {
+                                                draggedBase = Rect(it.positionInRoot(), it.size.toSize())
+                                            }
                                         } else {
                                             Modifier
                                         },

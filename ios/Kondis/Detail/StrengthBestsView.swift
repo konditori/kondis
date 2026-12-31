@@ -6,7 +6,7 @@ import SwiftUI
 @Observable
 final class StrengthBestsModel {
     private(set) var lifts: [LiftChoice] = []
-    private(set) var detail: ExerciseDetail?
+    private(set) var page: LiftPage?
     private(set) var loading = true
     private(set) var error: ActionError?
     private let app: AppModel
@@ -31,10 +31,11 @@ final class StrengthBestsModel {
             if loaded == nil, let first = liftChoices(list, showing: nil).first {
                 loaded = try await api.strengthExerciseDetail(id: first.id)
             }
+            let read = await Self.read(loaded)
             guard current == generation else { return }
             if list == nil, loaded == nil { throw StrengthBestsUnavailable() }
             lifts = liftChoices(list, showing: loaded)
-            detail = loaded
+            page = read
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not load strength best efforts", error)
@@ -47,6 +48,12 @@ final class StrengthBestsModel {
     private nonisolated static func detail(api: KondisAPI, id: String?) async throws -> ExerciseDetail? {
         guard let id else { return nil }
         return try await api.strengthExerciseDetail(id: id)
+    }
+
+    /// Away from the main thread, as every workout's date is read.
+    @concurrent
+    private nonisolated static func read(_ detail: ExerciseDetail?) async -> LiftPage? {
+        detail.map(LiftPage.init)
     }
 
     private nonisolated static func bests(api: KondisAPI) async -> [LiftBests]? {
@@ -77,12 +84,12 @@ struct StrengthBestsSections: View {
     private static let pageSize = 20
 
     var body: some View {
-        let detail = model.detail
+        let page = model.page
         if !model.lifts.isEmpty {
             ChoiceChips(
                 label: tr("strength_lift"),
                 choices: model.lifts.map { ChipChoice(key: $0.id, label: $0.name) },
-                selected: detail?.exercise.id,
+                selected: page?.detail.exercise.id,
                 identifier: "best-efforts-lift",
                 onSelect: onSelect
             )
@@ -90,8 +97,8 @@ struct StrengthBestsSections: View {
         if let error = model.error {
             BestEffortsErrorLine(error: error)
         }
-        if let detail {
-            content(detail)
+        if let page {
+            content(page)
         } else if model.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
         } else if model.error == nil {
@@ -101,16 +108,17 @@ struct StrengthBestsSections: View {
 
     /// The lift's sections as separate views of the screen's lazy stack, so the chart's section can pin.
     @ViewBuilder
-    private func content(_ detail: ExerciseDetail) -> some View {
+    private func content(_ page: LiftPage) -> some View {
+        let detail = page.detail
         let unit = units.weightUnit
         // A bodyweight lift only records the added load, so an estimated max of it means nothing.
         let added = isAddedWeight(detail.exercise)
         let weight = added || byWeight
-        let charted = strengthProgress(detail, byWeight: weight)
+        let charted = page.progress(byWeight: weight)
         VStack(alignment: .leading, spacing: 0) {
             if let heaviest = detail.heaviest {
                 BestEffortSection(title: tr("strength_records_heading"))
-                RecordsPanel(detail: detail, heaviest: heaviest, added: added, unit: unit)
+                RecordsPanel(page: page, heaviest: heaviest, added: added, unit: unit)
             }
             if !detail.repMaxes.isEmpty {
                 BestEffortSection(title: tr("strength_rep_maxes"), note: tr("strength_rep_maxes_note"))
@@ -295,12 +303,13 @@ private struct WorkoutLink<Content: View>: View {
 /// The heaviest lift, drawn as the loaded bar when it was a barbell, over the best and latest estimated max.
 /// Each part opens the workout it came from.
 private struct RecordsPanel: View {
-    let detail: ExerciseDetail
+    let page: LiftPage
     let heaviest: ExerciseLift
     let added: Bool
     let unit: String
 
     var body: some View {
+        let detail = page.detail
         KondisPanel {
             WorkoutLink(activityId: heaviest.activityId) {
                 HStack(spacing: 12) {
@@ -351,7 +360,7 @@ private struct RecordsPanel: View {
                             date: best.achievedAt
                         )
                     }
-                    if let latest = latestE1rm(detail) {
+                    if let latest = page.latestE1rm {
                         VerticalHairline()
                         WorkoutLink(activityId: latest.activityId) {
                             EstimateCell(

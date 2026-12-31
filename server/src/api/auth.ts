@@ -60,6 +60,24 @@ const resourceMetadata = (audience: string | undefined) =>
 const bearerChallenge = (...parameters: (string | undefined)[]) =>
   `Bearer ${parameters.filter(Boolean).join(', ')}`.trimEnd();
 
+// The answer to a key or token that lacks a scope, naming the scopes to ask for.
+export const insufficientScope = (
+  context: Context<ApiEnv>,
+  granted: ReadonlySet<string>,
+  missing: readonly Scope[],
+  audience?: string,
+) => {
+  const scope = SCOPES.filter((value) => granted.has(value) || missing.includes(value)).join(' ');
+  context.header(
+    'WWW-Authenticate',
+    bearerChallenge('error="insufficient_scope"', `scope="${scope}"`, resourceMetadata(audience)),
+  );
+  return context.json(
+    { message: `Required scope: ${missing.join(' ')}`, error: 'Forbidden', statusCode: 403, scopes: missing },
+    403,
+  );
+};
+
 export const createApiAuthMiddleware = (
   sessions: ApiSessionLookup,
   isPublic: IsPublicRequest,
@@ -130,15 +148,7 @@ export const createApiAuthMiddleware = (
       }
       const missing = required.filter((scope) => !principal.scopes.has(scope));
       if (missing.length > 0) {
-        const scope = SCOPES.filter((value) => principal.scopes.has(value) || missing.includes(value)).join(' ');
-        context.header(
-          'WWW-Authenticate',
-          bearerChallenge('error="insufficient_scope"', `scope="${scope}"`, resourceMetadata(credentials.audience)),
-        );
-        return context.json(
-          { message: `Required scope: ${missing.join(' ')}`, error: 'Forbidden', statusCode: 403, scopes: missing },
-          403,
-        );
+        return insufficientScope(context, principal.scopes, missing, credentials.audience);
       }
 
       context.set('user', principal.user);
@@ -161,7 +171,8 @@ export const createApiAuthMiddleware = (
 /**
 Whether this request may see coordinates and activity locations: always with a session, and with a key or OAuth
 token only when it holds `location:read`. Write endpoints that echo a location back blank it otherwise, so editing
-an activity can't be used to read where it took place.
+an activity can't be used to read where it took place. The originals of photos and videos count as location too,
+because the camera writes its coordinates into them.
 */
 export const canReadLocation = (context: Context<ApiEnv>): boolean => {
   const credential = context.get('credential');

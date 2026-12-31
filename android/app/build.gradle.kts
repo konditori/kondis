@@ -1,3 +1,4 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import java.awt.AlphaComposite
 import java.awt.Color
 import java.awt.Font
@@ -279,7 +280,11 @@ android {
     testOptions.unitTests.isReturnDefaultValues = true
     // A few classes wait in real time for most of the run, so more of them run at once than there are cores. Gradle
     // deals the classes out in turn, and with three processes the slowest four all went to the same one.
-    testOptions.unitTests.all { it.maxParallelForks = 5 }
+    testOptions.unitTests.all {
+        it.maxParallelForks = 5
+        // The log is all that CI keeps of a failure, so it has to say more than the line.
+        it.testLogging.exceptionFormat = TestExceptionFormat.FULL
+    }
 
     lint {
         abortOnError = true

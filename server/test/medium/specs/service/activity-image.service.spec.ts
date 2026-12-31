@@ -160,4 +160,47 @@ describe(ActivityImageService.name, () => {
     await expect(sut.handleGenerateThumbnails({ id })).rejects.toThrow();
     await expect(photo()).resolves.toEqual(before);
   });
+
+  it('gives every photo the place it was sent, in whatever order the moves arrive', async () => {
+    const factory = createMediumFactory(db);
+    const { id: userId } = await factory.newUser();
+    const activityId = await factory.newActivity(userId, new Date('2024-01-01T08:00:00.000Z'), 'with ten photos');
+    const media = new MediaRepository(db);
+    const { sut } = newTestService(
+      ActivityImageService,
+      [
+        newServiceDeps({
+          activityRepository: new ActivityRepository(db),
+          databaseRepository: new DatabaseRepository(db),
+          mediaRepository: media,
+        }),
+        {} as ImageProcessor,
+      ],
+      {},
+    );
+    let order: string[] = [];
+    for (let place = 0; place < 10; place++) {
+      const { id } = await media.create({
+        activity_id: activityId,
+        checksum: String(place).padStart(64, '0'),
+        original_name: `${place}.jpg`,
+        caption: null,
+        sort_order: place,
+        status: 'ready',
+        processing_version: 1,
+      });
+      order.push(id);
+    }
+
+    for (let round = 0; round < 10; round++) {
+      // The last photo becomes the first, which moves all the others too.
+      order = [order.at(-1)!, ...order.slice(0, -1)];
+      const moves = order.map((id, sortOrder) => ({ id, sortOrder }));
+      const arrivals = [...moves.slice(round), ...moves.slice(0, round)].toReversed();
+      await Promise.all(arrivals.map(({ id, sortOrder }) => sut.update(activityId, id, { sortOrder }, userId)));
+
+      const photos = await media.listForActivity(activityId);
+      expect(photos.map(({ id, sort_order }) => ({ id, sortOrder: sort_order }))).toEqual(moves);
+    }
+  });
 });

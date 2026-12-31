@@ -1,8 +1,7 @@
-import type { LiveActivityDtoOutput } from '@kondis/sdk';
-import { devices, type Page } from '@playwright/test';
-import { createRun, drawnCards, expect, listActivities, test } from '../../browser/fixtures';
+import { devices, type Page, type WebSocketRoute } from '@playwright/test';
+import { createRun, drawnCards, expect, headers, listActivities, origin, test } from '../../browser/fixtures';
+import { addPoints, discardRecording, setState, startRecording } from '../../browser/live';
 
-const headers = { origin: 'http://127.0.0.1:2396' };
 const day = 24 * 60 * 60_000;
 
 /**
@@ -144,7 +143,7 @@ for (const { path, link } of [
     await createRuns(owner);
     const context = await browser.newContext({
       ...devices['Pixel 7'],
-      baseURL: 'http://127.0.0.1:2396',
+      baseURL: origin,
       storageState: authState,
     });
     try {
@@ -169,6 +168,20 @@ for (const { path, link } of [
     }
   });
 }
+
+test('searches the feed from another page', async ({ page }) => {
+  await createRuns(page);
+  await page.goto('/people');
+  await page.locator('[data-search-toggle]').first().click();
+  const field = page.getByRole('textbox', { name: 'Search activities' });
+  await field.fill('oldest & run');
+  await field.press('Enter');
+  await expect(page).toHaveURL('/?search=oldest%20%26%20run');
+  await expect(field).toHaveValue('oldest & run');
+
+  await field.fill('oldest');
+  await expect(page.locator('.activity-card')).toHaveCount(1);
+});
 
 test('opens a result that is clicked right after typing', async ({ page }) => {
   await createRuns(page);
@@ -221,30 +234,49 @@ test('searches without loading the page again, and keeps the search in the addre
   await expect(field).toBeFocused();
 });
 
-test('follows a live recording without fetching its route for every batch of points', async ({ page }) => {
-  const created = await page.request.post('/api/v1/live-activities', {
-    headers,
-    data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
+test('does not say how many activities a search found before it knows', async ({ page }) => {
+  await createRuns(page);
+  const answer = Promise.withResolvers<void>();
+  await page.route(isSearch, async (route) => {
+    await answer.promise;
+    await route.continue();
   });
-  expect(created.status()).toBe(201);
-  const { id } = (await created.json()) as LiveActivityDtoOutput;
-  const append = async (from: number) => {
-    const response = await page.request.post(`/api/v1/live-activities/${id}/points`, {
-      headers,
-      data: {
-        elapsedSeconds: from + 9,
-        distanceMeters: (from + 9) * 10,
-        points: Array.from({ length: 10 }, (_, index) => ({
-          sequence: from + index,
-          recordedAt: new Date().toISOString(),
-          latitude: 57.7 + (from + index) / 10_000,
-          longitude: 11.9,
-          accuracyMeters: 5,
-        })),
-      },
-    });
-    expect(response.status()).toBe(201);
-  };
+  const main = page.getByRole('main');
+  const found = main.getByText(/activit(y|ies) found$/);
+  const none = main.getByRole('heading', { name: 'No matching activities' });
+  const cards = page.locator('.activity-card');
+
+  // Also in the page as the server sends it.
+  const sent = await page.request.get('/?search=oldest');
+  const html = await sent.text();
+  expect(html).not.toContain('activities found');
+  expect(html).not.toContain('No matching activities');
+
+  await page.goto('/?search=oldest');
+  await expect(main.getByText('Loading...')).toBeVisible();
+  await expect(found).toBeHidden();
+  await expect(none).toBeHidden();
+  answer.resolve();
+  await expect(found).toHaveText('1 activity found');
+  await expect(cards).toHaveCount(1);
+
+  await page.unroute(isSearch);
+  await page.route(isSearch, (route) => route.fulfill({ status: 503, json: { message: 'unavailable' } }));
+  await page.getByRole('textbox', { name: 'Search activities' }).fill('daily');
+  await expect(main.getByText('Something went wrong. Please try again.')).toBeVisible();
+  await expect(cards).toHaveCount(0);
+  await expect(found).toBeHidden();
+  await expect(none).toBeHidden();
+
+  await page.unroute(isSearch);
+  await main.getByRole('button', { name: 'Try again' }).click();
+  await expect(found).toHaveText('23 activities found');
+  await expect(main.getByText('Something went wrong. Please try again.')).toBeHidden();
+});
+
+test('follows a live recording without fetching its route for every batch of points', async ({ page }) => {
+  const id = await startRecording(page);
+  const append = (from: number) => addPoints(page, id, from, from + 9);
   try {
     await append(1);
     await openFeed(page);
@@ -284,30 +316,16 @@ test('follows a live recording without fetching its route for every batch of poi
     }
     expect(refreshes.length).toBeLessThanOrEqual(1);
   } finally {
-    await page.request.delete(`/api/v1/live-activities/${id}`, { headers });
+    await discardRecording(page, id);
   }
 });
 
 test('takes a recording off the feed when it ends, also one without points', async ({ page }) => {
   for (const points of [1, 0]) {
-    const created = await page.request.post('/api/v1/live-activities', {
-      headers,
-      data: { clientSessionId: crypto.randomUUID(), sport: 'run', startedAt: new Date().toISOString() },
-    });
-    const { id } = (await created.json()) as LiveActivityDtoOutput;
-    const url = `/api/v1/live-activities/${id}`;
+    const id = await startRecording(page);
     try {
       if (points > 0) {
-        const point = {
-          sequence: 1,
-          recordedAt: new Date().toISOString(),
-          latitude: 57.7,
-          longitude: 11.9,
-          accuracyMeters: 5,
-        };
-        const data = { elapsedSeconds: 1, distanceMeters: 1, points: [point] };
-        const added = await page.request.post(`${url}/points`, { headers, data });
-        expect(added.status()).toBe(201);
+        await addPoints(page, id, 1, points);
       }
       const connected = page.waitForEvent('websocket');
       await openFeed(page);
@@ -315,28 +333,24 @@ test('takes a recording off the feed when it ends, also one without points', asy
       // Connecting refreshes the list once more.
       await page.waitForTimeout(1000);
       const card = page.locator('.live-activity-card');
-      const setState = async (status: 'paused' | 'recording' | 'ended') => {
-        const data = { status, elapsedSeconds: 2, distanceMeters: 2 };
-        const changed = await page.request.patch(url, { headers, data });
-        expect(changed.status()).toBe(200);
-      };
 
       await expect(card).toContainText('Live');
-      await setState('paused');
+      await setState(page, id, 'paused');
       await expect(card).toContainText('Paused');
-      await setState('recording');
+      await setState(page, id, 'recording');
       await expect(card).toContainText('Live');
-      await setState('ended');
+      await setState(page, id, 'ended');
       await expect(card).toHaveCount(0);
     } finally {
-      await page.request.delete(url, { headers });
+      await discardRecording(page, id);
     }
   }
 });
 
 const isFeed = (url: URL) => url.pathname === '/api/v1/feed';
+const isSearch = (url: URL) => isFeed(url) && url.searchParams.has('search');
 
-test('goes back to the feed without waiting, and then brings it up to date', async ({ page }) => {
+test('goes back to the feed without waiting, and then brings it up to date @smoke', async ({ page }) => {
   await createRuns(page, 24);
   // No live events, which would bring the feed up to date by themselves.
   await page.routeWebSocket(/\/events/, () => {});
@@ -395,23 +409,85 @@ test('does not show an activity again that was just deleted', async ({ page }) =
   expect(drawn.filter((text) => text.includes('Daily run 2'))).toEqual([]);
 });
 
-test('goes back to the feed without a connection, and catches up when it returns', async ({ page, context }) => {
+test('goes back to the feed without a connection, and catches up when it returns @smoke', async ({ page, context }) => {
   await createRuns(page, 3);
+  // Firefox keeps an open socket when Playwright takes it offline.
+  let offline = false;
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/events/, async (socket) => {
+    if (offline) {
+      await socket.close();
+      return;
+    }
+    socket.connectToServer();
+    sockets.push(socket);
+  });
   await openFeed(page);
   const cards = page.locator('.activity-card');
   await page.getByRole('link', { name: 'Daily run 2' }).click();
   await expect(page).toHaveURL(/\/activities\//);
   await createRun(page, 'Fresh run', Date.now());
 
+  offline = true;
   await context.setOffline(true);
+  await Promise.all(sockets.map((socket) => socket.close()));
   await page.goBack();
   await expect(cards).toHaveCount(3);
-  await page.waitForTimeout(1000);
+  await expect(page.getByText('Server unavailable')).toBeVisible();
   await expect(cards).toHaveCount(3);
 
+  offline = false;
   await context.setOffline(false);
   await expect(cards.first()).toContainText('Fresh run');
   await expect(cards).toHaveCount(4);
+  await expect(page.getByText('Server unavailable')).toHaveCount(0);
+});
+
+test('shows what arrived while the open feed had lost its events', async ({ page }) => {
+  await createRuns(page, 3);
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/events/, (socket) => {
+    socket.connectToServer();
+    sockets.push(socket);
+  });
+  await openFeed(page);
+  const cards = page.locator('.activity-card');
+  await expect(cards).toHaveCount(3);
+  await expect.poll(() => sockets.length).toBe(1);
+
+  // The page asks for a ticket each time it connects, and fails to get one while the server is away.
+  const tickets = '**/api/v1/auth/activity-events-ticket*';
+  await page.route(tickets, (route) => route.abort());
+  await sockets[0]!.close();
+  await createRun(page, 'Fresh run', Date.now());
+  const feeds = requests(page, isFeed);
+  await page.unroute(tickets);
+  await expect(cards.first()).toContainText('Fresh run');
+  await expect(cards).toHaveCount(4);
+  expect(feeds).toEqual(['/api/v1/feed?limit=20']);
+});
+
+test('says so when the feed from before cannot be brought up to date', async ({ page }) => {
+  await createRuns(page, 3);
+  await openFeed(page);
+  const cards = page.locator('.activity-card');
+  await page.getByRole('link', { name: 'Daily run 2' }).click();
+  await expect(page).toHaveURL(/\/activities\//);
+
+  await page.route(isFeed, (route) =>
+    route.fulfill({ status: 503, json: { message: 'Unavailable', statusCode: 503 } }),
+  );
+  await page.goBack();
+  await expect(page.getByText('Server unavailable')).toBeVisible();
+  await expect(cards).toHaveCount(3);
+
+  await page.unroute(isFeed);
+  await expect(async () => {
+    // The socket may still be connecting when the page asks for its first events.
+    await createRun(page, 'Fresh run', Date.now());
+    await expect(page.getByText('Server unavailable')).toHaveCount(0, { timeout: 5000 });
+  }).toPass();
+  await expect(cards.first()).toContainText('Fresh run');
 });
 
 /**
@@ -564,10 +640,135 @@ test('keeps the place in the feed when leaving it before it has scrolled there',
   await expect(page.locator('.activity-card')).toHaveCount(20);
 });
 
+const place = (page: Page) => page.evaluate(() => Math.round(scrollY));
+
+/**
+Scrolls the feed to its end until it has this many cards. Resolves to where that is.
+*/
+async function scrollFeed(page: Page, count: number) {
+  const cards = page.locator('.activity-card');
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  await expect(cards).not.toHaveCount(0);
+  await expect(async () => {
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await expect(cards).toHaveCount(count, { timeout: 1000 });
+  }).toPass();
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight - 2 * innerHeight));
+  await page.waitForTimeout(200);
+  return place(page);
+}
+
+const follow = async (page: Page, path: string) => {
+  await page.locator(`aside a[href="${path}"]`).first().click();
+  await expect(page).toHaveURL(path);
+};
+
+test('goes back to the same place after many visits to the feed and a reload @smoke', async ({ page }) => {
+  await createRuns(page, 45);
+  await page.goto('/people');
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  // As in a tab that has been open for long: there is room for the feed twice, not once for every visit.
+  await page.evaluate(() => {
+    let filler = '';
+    for (let size = 4 * 1024 * 1024; size >= 1024; size /= 2) {
+      try {
+        sessionStorage.setItem('filler', filler + '.'.repeat(size));
+        filler += '.'.repeat(size);
+      } catch {
+        // Full. Half of that may fit.
+      }
+    }
+    sessionStorage.setItem('filler', filler.slice(100 * 1024));
+  });
+
+  let left = 0;
+  for (let visit = 0; visit < 6; visit++) {
+    await follow(page, '/');
+    left = await scrollFeed(page, visit % 2 ? 40 : 45);
+    await follow(page, '/people');
+  }
+  await page.reload();
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  await page.goBack();
+  await expect.poll(() => place(page)).toBe(left);
+  await expect(page.locator('.activity-card')).toHaveCount(40);
+});
+
+test('goes back through several visits to the feed, each as far down as it was @smoke', async ({ page }) => {
+  await createRuns(page, 45);
+  // No live events, which would bring the feed up to date by themselves.
+  await page.routeWebSocket(/\/events/, () => {});
+  const cards = page.locator('.activity-card');
+  await page.goto('/');
+  await scrollFeed(page, 45);
+  await openFrom(page, 'Daily run 42');
+  await follow(page, '/');
+  const middle = await scrollFeed(page, 40);
+  await follow(page, '/people');
+  await follow(page, '/');
+  await expect(cards).toHaveCount(20);
+  await follow(page, '/people');
+
+  const expectVisits = async () => {
+    await page.goBack();
+    await expect(cards).toHaveCount(20);
+    await page.goBack();
+    await expect(page).toHaveURL('/people');
+    await page.goBack();
+    await expect(cards).toHaveCount(40);
+    await expect.poll(() => place(page)).toBe(middle);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/activities\//);
+    await page.goBack();
+    await expect(cards).toHaveCount(45);
+    await expect(card(page, 'Daily run 42')).toBeInViewport();
+    await page.goForward();
+    await expect(page).toHaveURL(/\/activities\//);
+    await page.goForward();
+    await expect(cards).toHaveCount(40);
+    await expect.poll(() => place(page)).toBe(middle);
+    await page.evaluate(() => history.go(3));
+    await expect(page).toHaveURL('/people');
+  };
+  await expectVisits();
+  await page.reload();
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  await expectVisits();
+
+  // Straight to the first visit, which the others did not go as far down as. Something is new meanwhile.
+  await page.reload();
+  await expect(page.locator('html[data-hydrated]')).toBeAttached();
+  await createRun(page, 'Fresh run', Date.now());
+  await page.evaluate(() => history.go(-5));
+  await expect(cards).toHaveCount(46);
+  await expect(cards.first()).toContainText('Fresh run');
+  await expect(cards.last()).toContainText('Oldest run 45');
+  // The whole feed is there, so nothing is loaded twice.
+  await page.waitForTimeout(500);
+  await expect(cards).toHaveCount(46);
+});
+
+test('goes back to the same place when the browser stores nothing', async ({ page }) => {
+  await createRuns(page, 45);
+  await page.addInitScript(() => {
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      get: () => {
+        throw new DOMException('Forbidden', 'SecurityError');
+      },
+    });
+  });
+  await page.goto('/');
+  const left = await scrollFeed(page, 40);
+  await follow(page, '/people');
+  await page.goBack();
+  await expect.poll(() => place(page)).toBe(left);
+  await expect(page.locator('.activity-card')).toHaveCount(40);
+});
+
 test('sends the whole first page of the feed from the server', async ({ page: owner, authState, browser }) => {
   await createRuns(owner);
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:2396',
+    baseURL: origin,
     storageState: authState,
     javaScriptEnabled: false,
   });
@@ -578,4 +779,28 @@ test('sends the whole first page of the feed from the server', async ({ page: ow
   } finally {
     await context.close();
   }
+});
+
+test('goes to the feed from another page without dropping it from the history', async ({ context, page }) => {
+  await page.goto('/people?from=test');
+  const home = page.getByRole('link', { name: 'Home', exact: true });
+
+  // The browser asks for the feed in a tab of its own. Playwright does not always report that tab, or its address: it
+  // can miss the answer while it is still attaching to the tab. It does report every request.
+  const opened = context.waitForEvent('request', (request) => request.isNavigationRequest());
+  await home.click({ modifiers: ['ControlOrMeta'] });
+  const request = await opened;
+  expect(new URL(request.url()).pathname).toBe('/');
+  await expect(page).toHaveURL('/people?from=test');
+
+  await page.getByRole('button', { name: 'Search activities' }).click();
+  await page.getByRole('textbox', { name: 'Search activities' }).fill('hill');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(page.getByRole('textbox', { name: 'Search activities' })).toBeFocused();
+  await expect(page).toHaveURL('/people?from=test');
+
+  await home.click();
+  await expect(page).toHaveURL('/');
+  await page.goBack();
+  await expect(page).toHaveURL('/people?from=test');
 });

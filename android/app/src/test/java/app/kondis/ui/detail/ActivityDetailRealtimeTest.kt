@@ -5,10 +5,13 @@ import androidx.lifecycle.ViewModelStore
 import androidx.room.Room
 import app.kondis.data.ActivityRepository
 import app.kondis.data.ImageLoader
+import app.kondis.data.local.ActivityDetailEntity
+import app.kondis.data.local.ActivityEntity
 import app.kondis.data.local.KondisDatabase
 import app.kondis.data.remote.RealtimeTestServer
 import app.kondis.location.DeviceLocation
 import app.kondis.model.ActivityDetail
+import app.kondis.model.ActivityUpdate
 import app.kondis.model.Comment
 import app.kondis.model.CommentPage
 import app.kondis.model.LikeState
@@ -205,6 +208,22 @@ class ActivityDetailRealtimeTest {
     }
 
     @Test
+    fun `an activity counts as loading until the server has answered`() {
+        val answer = CountDownLatch(1)
+        val api = server.api
+        server.api = { method, path ->
+            if (path == "/api/v1/activities/a") answer.await(10, TimeUnit.SECONDS)
+            api(method, path)
+        }
+        val activity = open()
+        server.await("the request") { loads == 1 }
+        server.settle()
+        assertEquals(true, activity.state.value.loading)
+        answer.countDown()
+        server.await("the activity") { activity.state.value.activity != null && !activity.state.value.loading }
+    }
+
+    @Test
     fun `an activity that could not be loaded loads once the connection is back`() {
         server.down = true
         name = null
@@ -346,6 +365,85 @@ class ActivityDetailRealtimeTest {
         }
         server.settle()
         assertEquals(List(2) { "POST /api/v1/activities/a/comments" }, server.requests)
+    }
+
+    @Test
+    fun `a comment that was not posted says so and does not count as posted`() {
+        val activity = opened()
+        val answers = server.api
+        server.api = { method, path -> if (method == "POST") null else answers(method, path) }
+        activity.addComment("Nice")
+        server.await("the failure") { activity.state.value.commentError != null }
+        assertEquals(
+            "could_not_post_comment",
+            activity.state.value.commentError
+                ?.key,
+        )
+        assertEquals(0, activity.state.value.commentsPosted)
+
+        server.api = answers
+        activity.addComment("Nice")
+        server.await("the comment") { activity.state.value.commentsPosted == 1 }
+        assertNull(activity.state.value.commentError)
+    }
+
+    @Test
+    fun `an edit that was not saved says so and does not count as saved`() {
+        val activity = opened()
+        activity.update(ActivityUpdate(name = "edited"))
+        server.await("the failure") { activity.state.value.mutationError != null }
+        assertEquals(
+            "could_not_save_activity",
+            activity.state.value.mutationError
+                ?.key,
+        )
+        assertEquals(0, activity.state.value.saves)
+    }
+
+    @Test
+    fun `another activity does not show the comments of the one before`() {
+        comments = listOf(Comment("c0", "Nice", "", "", SocialUser("user-2", "C", "D")))
+        val activity = opened()
+        server.await("the comment") { activity.state.value.comments == comments }
+
+        // Its comments cannot be loaded.
+        activity.load("b")
+        assertEquals(emptyList<Comment>(), activity.state.value.comments)
+        server.await("the failure") { activity.state.value.commentError != null }
+
+        val answers = server.api
+        val hold = CountDownLatch(1)
+        server.api = { method, path ->
+            answers(method, path).also { if (path == "/api/v1/activities/a/comments") hold.await(20, TimeUnit.SECONDS) }
+        }
+        val asked = server.count(COMMENTS)
+        activity.load("a")
+        server.await("the late answer") { server.count(COMMENTS) > asked }
+        activity.load("b")
+        hold.countDown()
+        server.settle()
+        assertEquals(emptyList<Comment>(), activity.state.value.comments)
+    }
+
+    @Test
+    fun `a workout that is uploaded while it is open gets its comments`() {
+        val dao = database.activityDao()
+        val detail = { id: String -> ActivityDetailEntity(server.accountKey, id, activity("old"), 0) }
+        val card = { id: String -> ActivityEntity(server.accountKey, id, "", "", "", isLocal = false) }
+        runBlocking {
+            val payload = activity("old").replace("\"id\":\"a\"", "\"id\":\"local-1\"")
+            dao.upsertDetail(detail("local-1").copy(payload = payload))
+        }
+        comments = listOf(Comment("c0", "Nice", "", "", SocialUser("user-2", "C", "D")))
+        val activity = open()
+        activity.load("local-1")
+        server.await("the workout") {
+            activity.state.value.activity
+                ?.id == "local-1"
+        }
+        runBlocking { dao.replaceQueuedWorkout(server.accountKey, "local-1", card("a"), detail("a")) }
+
+        server.await("the comment") { activity.state.value.comments == comments }
     }
 
     @Test

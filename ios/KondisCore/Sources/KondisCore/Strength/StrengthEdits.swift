@@ -37,6 +37,13 @@ public func completeOpenSetOps(_ blocks: [StrengthBlock], at: String) -> [[Strin
     }
 }
 
+/// Puts the sets of `blocks` that were open back as they were, after `completeOpenSetOps` checked them off.
+public func reopenSetOps(_ blocks: [StrengthBlock]) -> [[String: JSONValue]] {
+    blocks.flatMap { block in
+        block.sets.filter { $0.completedAt == nil }.map { setUpsert(block.id, $0) }
+    }
+}
+
 public func removeStrengthItem(_ type: String, _ id: String) -> [String: JSONValue] {
     ["type": .string(type), "id": .string(id)]
 }

@@ -35,7 +35,12 @@
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let pollDelay = 500;
 
-  onDestroy(() => clearTimeout(pollTimer));
+  let left = false;
+
+  onDestroy(() => {
+    left = true;
+    clearTimeout(pollTimer);
+  });
 
   const busy = $derived(phase === Phase.Processing);
 
@@ -86,6 +91,7 @@
 
   function schedulePoll(id: string) {
     clearTimeout(pollTimer);
+    if (left) return;
     pollTimer = setTimeout(() => void poll(id), pollDelay);
   }
 

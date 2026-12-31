@@ -13,10 +13,13 @@
 
   let {
     exercises,
+    replacing = false,
     onpick,
     onclose,
   }: {
     exercises: Exercise[];
+    /** The picked exercise takes over another one's sets. */
+    replacing?: boolean;
     onpick: ExercisePickHandler;
     onclose: () => void;
   } = $props();
@@ -25,6 +28,9 @@
   let copyPrevious = $state(true);
   let picking = $state(false);
   let open = $state(true);
+  const title = $derived(
+    t(replacing ? "strength_replace_exercise" : "strength_add_exercise"),
+  );
 
   const live = $derived(exercises.filter((e) => !e.archived));
   // Like StrengthLog, the picker opens on the exercises you log most.
@@ -50,7 +56,7 @@
 
 <Dialog
   bind:open
-  title={t("strength_add_exercise")}
+  {title}
   size="lg"
   disablePointerDismissal
   onOpenChange={(next: boolean) => {
@@ -79,7 +85,7 @@
   {#if mostUsed.length && !query.trim()}
     <Tabs
       class="mt-3"
-      aria-label={t("strength_add_exercise")}
+      aria-label={title}
       listClass="w-full [&>[data-kumo-part=tab]]:flex-1 [&>[data-kumo-part=tab]]:justify-center"
       value={tab}
       onValueChange={(value: string) => (tab = value as "most" | "all")}
@@ -90,11 +96,11 @@
     />
   {/if}
   <div class="copy">
-    <Checkbox
-      label={t("strength_copy_previous")}
-      checked={copyPrevious}
-      onCheckedChange={(checked: boolean) => (copyPrevious = checked)}
-    />
+    {#if !replacing}<Checkbox
+        label={t("strength_copy_previous")}
+        checked={copyPrevious}
+        onCheckedChange={(checked: boolean) => (copyPrevious = checked)}
+      />{/if}
   </div>
   <ul>
     {#each shown as exercise (exercise.id)}
@@ -173,11 +179,11 @@
     background: var(--color-kumo-tint);
   }
   .tag {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.8125rem;
   }
   .empty {
     padding: 1.5rem 1rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
 </style>

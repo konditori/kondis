@@ -24,11 +24,17 @@ class StrengthSyncWorker
                 Result.success()
             } catch (error: IOException) {
                 logFailure(TAG, "Could not sync the strength workout; retrying", error)
-                Result.retry()
+                retry()
             } catch (error: HttpException) {
                 logFailure(TAG, "Could not sync the strength workout", error)
-                if (error.code() in 400..499 && error.code() != 429) Result.failure() else Result.retry()
+                if (error.code() in 400..499 && error.code() != 429) Result.failure() else retry()
             }
+
+        /**
+         * The sync that tries once ends here, and the one that waits tries again later. It must not end as a failure:
+         * WorkManager would then drop the sync queued behind it for a newer edit.
+         */
+        private fun retry(): Result = if (SYNC_NOW in tags) Result.success() else Result.retry()
     }
 
 private const val TAG = "KondisStrength"

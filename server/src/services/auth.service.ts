@@ -16,7 +16,7 @@ import type { RateLimitOptions } from 'src/repositories/rate-limiting.repository
 import type { SessionRecord } from 'src/repositories/session.repository';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisExecutor } from 'src/types';
-import { publicMediaUrl } from 'src/utils/media';
+import { avatarUrl } from 'src/utils/avatar';
 import { setupTokenBanner } from 'src/utils/setup-token-banner';
 const BCRYPT_WORK_FACTOR = 12;
 // Keep unknown-account logins on the same expensive comparison path so the
@@ -319,7 +319,7 @@ export class AuthService extends BaseService {
           role: user.role,
           avatarUrl:
             'avatar_path' in user && typeof user.avatar_path === 'string'
-              ? publicMediaUrl(this.mediaBaseUrl, user.avatar_path, `/api/v1/users/${user.id}/avatar`)
+              ? avatarUrl(user.id, user.avatar_path, this.mediaBaseUrl)
               : null,
           unitSystem:
             'unit_system' in user && user.unit_system === UnitSystem.Imperial ? UnitSystem.Imperial : UnitSystem.Metric,

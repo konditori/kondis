@@ -45,6 +45,9 @@ struct FormattingTests {
         let utc = TimeZone(identifier: "UTC")!
         let morning = KondisDate.parse("2026-03-01T07:00:00Z")!
         #expect(defaultWorkoutTitle(sport: "run", startedAt: morning, timeZone: utc) == "Morning Run")
+        for sport in ["virtual_ride", "mountain_bike_ride", "gravel_ride", "e_bike_ride", "e_mountain_bike_ride"] {
+            #expect(defaultWorkoutTitle(sport: sport, startedAt: morning, timeZone: utc) == "Morning Ride")
+        }
         let night = KondisDate.parse("2026-03-01T23:00:00.000Z")!
         #expect(defaultWorkoutTitle(sport: "kayak", startedAt: night, timeZone: utc) == "Night Workout")
     }

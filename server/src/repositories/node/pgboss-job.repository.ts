@@ -45,17 +45,28 @@ type StoredJobCounts = RawJobCounts & { name: string };
 const COMPLETION_POLL_MS = 100;
 // How long after a delayed job falls due this process wakes its worker, so the job is ready when the worker looks.
 const DUE_WAKE_MARGIN_MS = 100;
+// How often the worker process looks for queues that another process paused or resumed.
+const PAUSE_POLL_MS = 1000;
 
 const deadLetterName = (queue: QueueName): string => `${queue}.deadLetter`;
 
+// Leaves out the dead-letter copy of a job while the failed job itself is still there, so that it counts once.
+const NOT_A_COPY = `NOT EXISTS (
+  SELECT 1 FROM "${JOB_SCHEMA}".job AS source WHERE source.name = job.source_name AND source.id = job.source_id
+)`;
+
 export class PgBossJobRepository extends JobRepository {
-  private readonly pausedQueues = new Set<QueueName>();
+  // The queues this process works.
+  private readonly working = new Set<QueueName>();
   // This process's worker for each queue it works, by pg-boss's id for it.
   private readonly workers = new Map<QueueName, string>();
 
   private bossPromise: Promise<PgBoss> | null = null;
   private onJobRun: ((item: JobItem) => Promise<JobStatus>) | null = null;
   private stopped = false;
+  private pausePoll: NodeJS.Timeout | undefined;
+  // Counts the pauses and resumes made through this process, which the poll must not undo with an older answer.
+  private pauseChanges = 0;
 
   constructor(
     private readonly config: Pick<ConfigRepository, 'database'>,
@@ -72,9 +83,13 @@ export class PgBossJobRepository extends JobRepository {
     this.onJobRun = onJobRun;
 
     const boss = await this.getBoss();
-    for (const queue of Object.values(QueueName)) {
-      await this.startWorker(boss, queue);
-    }
+    await this.applyPauses(boss);
+    this.pausePoll = setInterval(() => {
+      this.applyPauses(boss).catch((error: unknown) =>
+        this.logger.warn(`Could not look for paused queues: ${asErrorMessage(error)}`),
+      );
+    }, PAUSE_POLL_MS);
+    this.pausePoll.unref();
 
     await this.applySchedules(boss);
   }
@@ -170,8 +185,8 @@ export class PgBossJobRepository extends JobRepository {
                count(*) FILTER (WHERE state IN ('created', 'retry'))::int AS queued,
                count(*) FILTER (WHERE state IN ('created', 'retry') AND start_after > now())::int AS deferred,
                count(*) FILTER (WHERE state = 'failed')::int AS failed
-             FROM ${this.quoteIdentifier(JOB_SCHEMA)}.${this.quoteIdentifier(table)}
-             WHERE name = ANY($1::text[])
+             FROM ${this.quoteIdentifier(JOB_SCHEMA)}.${this.quoteIdentifier(table)} AS job
+             WHERE name = ANY($1::text[]) AND ${NOT_A_COPY}
              GROUP BY name`,
           [tableNames],
         );
@@ -208,7 +223,8 @@ export class PgBossJobRepository extends JobRepository {
         `SELECT COUNT(*)::int AS total
          FROM ${schema}.job
          WHERE name = ANY($1::text[])
-           AND data ->> 'name' IS NOT NULL`,
+           AND data ->> 'name' IS NOT NULL
+           AND ${NOT_A_COPY}`,
         [historyQueueNames],
       ),
       boss.getDb().executeSql(
@@ -227,6 +243,7 @@ export class PgBossJobRepository extends JobRepository {
        FROM ${schema}.job
        WHERE name = ANY($1::text[])
          AND data ->> 'name' IS NOT NULL
+         AND ${NOT_A_COPY}
        ORDER BY COALESCE(started_on, created_on) DESC, created_on DESC
        LIMIT $2 OFFSET $3`,
         [historyQueueNames, limit, offset],
@@ -254,8 +271,13 @@ export class PgBossJobRepository extends JobRepository {
         `SELECT jsonb_path_query(data, '$.**.storagePath') #>> '{}' AS storage_path
          FROM ${table}
          WHERE state IN ('created', 'retry', 'active')
-           AND jsonb_path_exists(data, '$.**.storagePath')`,
-        [],
+           AND jsonb_path_exists(data, '$.**.storagePath')
+         UNION ALL
+         -- The files a video is put together from, such as one a takeout staged.
+         SELECT jsonb_path_query(data, '$.data.parts[*]') #>> '{}' AS storage_path
+         FROM ${table}
+         WHERE state IN ('created', 'retry', 'active') AND data ->> 'name' = $1`,
+        [JobName.ActivityVideoIngest],
       );
 
       for (const row of rows as { storage_path: unknown }[]) {
@@ -269,32 +291,49 @@ export class PgBossJobRepository extends JobRepository {
   }
 
   async pause(queue: QueueName): Promise<void> {
-    this.pausedQueues.add(queue);
-
     const boss = await this.getBoss();
-    this.workers.delete(queue);
-    await boss.offWork(queue);
+    await boss
+      .getDb()
+      .executeSql('INSERT INTO background_queue_pause (queue) VALUES ($1) ON CONFLICT DO NOTHING', [queue]);
+    this.pauseChanges += 1;
+    await this.stopWorker(boss, queue);
     await this.waitForQueueIdle(queue);
     this.logger.log(`Paused queue: ${queue}`);
   }
 
   async resume(queue: QueueName): Promise<void> {
-    if (!this.pausedQueues.delete(queue)) {
-      return;
-    }
-
-    if (!this.onJobRun) {
-      this.logger.warn(`Cannot resume ${queue}: this process is not a job worker`);
-      return;
-    }
-
     const boss = await this.getBoss();
-    await this.startWorker(boss, queue);
+    await boss.getDb().executeSql('DELETE FROM background_queue_pause WHERE queue = $1', [queue]);
+    this.pauseChanges += 1;
+    if (this.onJobRun) {
+      await this.startWorker(boss, queue);
+    }
     this.logger.log(`Resumed queue: ${queue}`);
   }
 
-  isPaused(queue: QueueName): boolean {
-    return this.pausedQueues.has(queue);
+  async isPaused(queue: QueueName): Promise<boolean> {
+    const paused = await this.getPausedQueues(await this.getBoss());
+    return paused.has(queue);
+  }
+
+  private async getPausedQueues(boss: PgBoss): Promise<Set<string>> {
+    const { rows } = await boss.getDb().executeSql('SELECT queue FROM background_queue_pause', []);
+    return new Set((rows as { queue: string }[]).map(({ queue }) => queue));
+  }
+
+  /**
+  Works every queue that is not paused. The API is a process of its own, so it only stores a pause, and the process
+  with the workers finds it here.
+  */
+  private async applyPauses(boss: PgBoss): Promise<void> {
+    const seen = this.pauseChanges;
+    const paused = await this.getPausedQueues(boss);
+    for (const queue of Object.values(QueueName)) {
+      if (this.stopped || this.pauseChanges !== seen) {
+        return;
+      }
+      await (paused.has(queue) ? this.stopWorker(boss, queue, false) : this.startWorker(boss, queue));
+    }
   }
 
   async empty(queue: QueueName): Promise<void> {
@@ -343,20 +382,37 @@ export class PgBossJobRepository extends JobRepository {
     }
     const boss = await this.getBoss();
     const queues = [...new Set(names.map((name) => this.getQueueName(name)))];
-    // A paused queue's waiting jobs do not start, so only its running ones count.
-    const working = queues.filter((queue) => !this.pausedQueues.has(queue));
     const { rows } = await boss.getDb().executeSql(
       `SELECT count(*)::int AS count
        FROM (
          SELECT 1 FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
          WHERE name = ANY($1::text[])
-           AND (state = 'active' OR (state IN ('created', 'retry') AND start_after <= now() AND name = ANY($4::text[])))
+           -- A paused queue's waiting jobs do not start, so only its running ones count.
+           AND (state = 'active' OR (
+             state IN ('created', 'retry') AND start_after <= now()
+             AND NOT EXISTS (SELECT 1 FROM background_queue_pause AS pause WHERE pause.queue = job.name)
+           ))
            AND data ->> 'name' = ANY($2::text[])
          LIMIT $3
        ) AS unfinished`,
-      [queues, names, limit, working],
+      [queues, names, limit],
     );
     return (rows[0] as { count: number }).count;
+  }
+
+  async holdsUpOthers(name: JobName, seconds: number): Promise<boolean> {
+    const boss = await this.getBoss();
+    const { rows } = await boss.getDb().executeSql(
+      `SELECT EXISTS (
+         SELECT 1 FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+         WHERE name = $1 AND state IN ('created', 'retry') AND data ->> 'name' <> $2
+           AND start_after <= now() - $3 * interval '1 second'
+           AND data -> 'data' ->> 'takeoutImportId' IS NULL
+           AND NOT EXISTS (SELECT 1 FROM background_queue_pause AS pause WHERE pause.queue = job.name)
+       ) AS waiting`,
+      [this.getQueueName(name), name, seconds],
+    );
+    return (rows[0] as { waiting: boolean }).waiting;
   }
 
   // This process wakes its worker when a job it delayed falls due.
@@ -414,6 +470,7 @@ export class PgBossJobRepository extends JobRepository {
     }
 
     this.stopped = true;
+    clearInterval(this.pausePoll);
     if (!this.bossPromise) {
       return;
     }
@@ -450,8 +507,8 @@ export class PgBossJobRepository extends JobRepository {
          count(*) FILTER (WHERE state IN ('created', 'retry'))::int AS queued,
          count(*) FILTER (WHERE state IN ('created', 'retry') AND start_after > now())::int AS deferred,
          count(*) FILTER (WHERE state = 'failed')::int AS failed
-       FROM ${table}
-       WHERE name = $1`,
+       FROM ${table} AS job
+       WHERE name = $1 AND ${NOT_A_COPY}`,
       [name],
     );
 
@@ -546,9 +603,10 @@ export class PgBossJobRepository extends JobRepository {
   }
 
   private async startWorker(boss: PgBoss, queue: QueueName): Promise<void> {
-    if (this.pausedQueues.has(queue)) {
+    if (this.working.has(queue)) {
       return;
     }
+    this.working.add(queue);
 
     const worker = await boss.work<StoredJob>(
       queue,
@@ -563,6 +621,13 @@ export class PgBossJobRepository extends JobRepository {
       (jobs) => this.dispatchBatch(jobs),
     );
     this.workers.set(queue, worker);
+  }
+
+  private async stopWorker(boss: PgBoss, queue: QueueName, wait = true): Promise<void> {
+    this.working.delete(queue);
+    this.workers.delete(queue);
+    // Its running jobs go on to their end, and only a caller that needs to know waits for them.
+    await boss.offWork(queue, { wait });
   }
 
   private async dispatchBatch(jobs: Job<StoredJob>[]): Promise<JobResult[]> {

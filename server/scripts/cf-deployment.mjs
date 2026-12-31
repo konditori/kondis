@@ -30,7 +30,7 @@ export function runCf(args, { cwd = serverDir, capture = false } = {}) {
 
 // Keep the existing deployment generator as the source for resource names and
 // bindings shared with tests. Translate its output at the CLI boundary.
-export async function writeCfProject(config, sourceDirectory, { extraExports = [] } = {}) {
+export async function writeCfProject(config, sourceDirectory) {
   const directory = resolve(serverDir, '.cloudflare/projects', config.name);
   await mkdir(directory, { recursive: true });
   try {
@@ -106,12 +106,7 @@ export async function writeCfProject(config, sourceDirectory, { extraExports = [
         })})`,
     ),
   ];
-  const sqliteClasses = [
-    ...new Set([
-      ...(config.migrations ?? []).flatMap((migration) => migration.new_sqlite_classes ?? []),
-      ...extraExports,
-    ]),
-  ];
+  const sqliteClasses = (config.migrations ?? []).flatMap((migration) => migration.new_sqlite_classes ?? []);
   const fields = (entries) =>
     entries.map(([name, expression]) => `      ${JSON.stringify(name)}: ${expression},`).join('\n');
   await writeFile(

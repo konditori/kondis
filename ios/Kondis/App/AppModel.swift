@@ -50,17 +50,20 @@ final class AppModel {
     let externalAuth: ExternalAuthManager
     let recording: RecordingManager
     private let prober: ServerCapabilityProber
+    private let transport: HTTPTransport
 
     init(
         store: SettingsStore = .shared,
         externalAuth: ExternalAuthManager = .shared,
         recording: RecordingManager = .shared,
-        prober: ServerCapabilityProber = ServerCapabilityProber(translate: { AppTranslations.shared.string($0, $1) })
+        prober: ServerCapabilityProber = ServerCapabilityProber(translate: { AppTranslations.shared.string($0, $1) }),
+        transport: HTTPTransport = URLSessionTransport.shared
     ) {
         self.store = store
         self.externalAuth = externalAuth
         self.recording = recording
         self.prober = prober
+        self.transport = transport
         settings = store.load()
     }
 
@@ -74,13 +77,18 @@ final class AppModel {
     /// the server sits behind one. Screens call this for every request.
     func api() async throws -> KondisAPI {
         let external = await externalAuth.freshAccessTokenOrNil()
-        return try KondisAPI(root: settings.serverUrl, accessToken: settings.accessToken, externalAccessToken: external)
+        return try KondisAPI(
+            root: settings.serverUrl,
+            accessToken: settings.accessToken,
+            externalAccessToken: external,
+            transport: transport
+        )
     }
 
     func reload() { settings = store.load() }
 
-    /// Checks the stored session on launch: refreshes the account's role and units, and signs out when the
-    /// server no longer knows the token.
+    /// Checks the stored session on launch: refreshes the account's role and units, and signs out when
+    /// Kondis no longer knows the token.
     func start() async {
         guard settings.accessToken != nil else { return }
         do {
@@ -89,10 +97,9 @@ final class AppModel {
             await syncUnits(accountUnits: user.unitSystem)
         } catch {
             logFailure("Could not load the signed-in account", error)
-            if isHTTPStatus(error, [401, 403, 404]) { store.setAccessToken(nil) }
+            if rejectsSession(error) { endSession() }
         }
         reload()
-        if reauthorizationRequired { await checkServer(settings.serverUrl) }
     }
 
     /// Units follow the account on every device. A choice made here that never reached the account is sent
@@ -184,13 +191,20 @@ final class AppModel {
         }
     }
 
+    /// Forgets the Kondis session, and what it left that whoever signs in next must not see.
+    private func endSession() {
+        store.setAccessToken(nil)
+        StrengthNotifications.shared.cancel()
+        TakeoutImportModel.forgetAccount()
+    }
+
     func signOut() async {
         do {
             try await api().logout()
         } catch {
             logFailure("Could not sign out on the server", error)
         }
-        store.setAccessToken(nil)
+        endSession()
         ImageLoader.shared.clear()
         await externalAuth.signOut()
         loginStage = .enteringServer

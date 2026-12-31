@@ -1,6 +1,7 @@
 package app.kondis.ui.feed
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.hasTestTag
@@ -24,7 +25,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Scrolling the feed, from the screen down to the server. */
 @RunWith(RobolectricTestRunner::class)
@@ -119,6 +124,32 @@ class FeedPagingTest {
             awaitRows(shown + 1)
         }
         assertEquals(app.activities, feed.state.value.activities)
+    }
+
+    @Test
+    fun `a search goes on loading when a page of the feed before it comes late`() {
+        app.activities = List(200) { testActivity(it) }
+        open()
+        awaitRows(20)
+        val gate = CountDownLatch(1)
+        app.beforeSending = { if (pages == 2) gate.await(20, TimeUnit.SECONDS) }
+        scrollTo(19)
+        await { pages == 2 }
+        feed.setSearch("Run 1")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        val matches = app.activities.filter { "Run 1" in it.name.orEmpty() }
+        await { feed.state.value.total == matches.size }
+        scrollTo(feed.state.value.activities.size - 1)
+        rest(300)
+        assertEquals(3, pages)
+
+        gate.countDown()
+        await { pages >= 4 }
+        awaitRows(21)
+        val shown =
+            feed.state.value.activities
+                .map { it.id }
+        assertEquals(matches.map { it.id }.take(shown.size), shown)
     }
 
     /** Scrolls down until the feed's row [index] comes into view, as the last one or the one above it. */

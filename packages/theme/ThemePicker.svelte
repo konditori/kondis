@@ -1,19 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { observeTheme, type ThemePreference } from "./preference";
+  import "./theme-picker.css";
 
   let {
     label = "Appearance",
     system = "System",
     light = "Light",
     dark = "Dark",
-    class: className = "",
   }: {
     label?: string;
     system?: string;
     light?: string;
     dark?: string;
-    class?: string;
   } = $props();
 
   const id = $props.id();
@@ -48,7 +47,7 @@
 </script>
 
 <div
-  class={`appearance-picker ${className}`}
+  class="appearance-picker"
   class:animate
   role="radiogroup"
   aria-label={label}
@@ -92,106 +91,3 @@
     </label>
   {/each}
 </div>
-
-<style>
-  .appearance-picker {
-    --segment: 30px;
-    --inset: 2px;
-    position: relative;
-    display: inline-grid;
-    grid-auto-flow: column;
-    grid-auto-columns: var(--segment);
-    flex-shrink: 0;
-    height: 36px;
-    padding: var(--inset);
-    background: var(--surface-muted);
-    border: 1px solid var(--border);
-    /* Outer radius = thumb radius + inset, so the corners nest evenly. */
-    border-radius: calc(var(--radius) + var(--inset));
-  }
-
-  .thumb {
-    position: absolute;
-    top: var(--inset);
-    bottom: var(--inset);
-    left: var(--inset);
-    width: var(--segment);
-    background: var(--raised);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: 0 1px 2px var(--shadow);
-    transform: translateX(calc(var(--index) * 100%));
-  }
-  .animate .thumb {
-    transition: transform 200ms cubic-bezier(0.3, 0.7, 0.4, 1);
-  }
-
-  .segment {
-    position: relative;
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius);
-    color: var(--text-muted);
-    cursor: pointer;
-    transition: color 120ms ease;
-  }
-  .segment:hover,
-  .segment:has(input:checked) {
-    color: var(--text);
-  }
-  .segment:has(input:focus-visible) {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
-  }
-
-  /* The native radio covers its segment, invisible, so it takes the click. */
-  input {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-    appearance: none;
-  }
-  .text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  svg {
-    width: 17px;
-    height: 17px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .screen {
-    stroke: none;
-    fill: currentColor;
-    opacity: 0;
-    transition: opacity 200ms ease;
-  }
-  .screen.lit {
-    opacity: 0.3;
-  }
-
-  @media (max-width: 420px) {
-    .appearance-picker {
-      --segment: 28px;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .animate .thumb,
-    .segment,
-    .screen {
-      transition: none;
-    }
-  }
-</style>

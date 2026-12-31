@@ -33,9 +33,7 @@
   let palette = $state<number | null>(null);
   let newPlate = $state("");
   let newBar = $state("");
-  const unit = $derived(
-    t(draft.unit === "lb" ? "strength_unit_lb" : "strength_unit_kg"),
-  );
+  const unit = $derived(draft.unit);
 
   const parse = (text: string | number): number =>
     Number(String(text).replace(",", "."));
@@ -343,6 +341,6 @@
     gap: 0.5rem;
   }
   .hint {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
   }
 </style>

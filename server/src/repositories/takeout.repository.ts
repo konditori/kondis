@@ -41,6 +41,8 @@ const unfinishedItemStates = [
   TakeoutImportItemStatus.Queued,
 ] as const;
 const TAKEOUT_ITEM_PHOTO_LIMIT = 100;
+// Items of one insert: a statement takes at most 65,535 parameters, and an item is four of them.
+const INSERT_CHUNK_ITEMS = 5000;
 const finishedImportStates = [
   ImportProgressStatusEnum.Completed,
   ImportProgressStatusEnum.Failed,
@@ -285,27 +287,38 @@ export class TakeoutRepository {
       `.execute(trx);
       await this.recountUploaded(trx, importId);
 
-      const inserted =
-        items.length === 0
-          ? []
-          : await trx
-              .insertInto('takeout_import_item')
-              .values(
-                items.map((item) => ({
-                  import_id: importId,
-                  item_key: item.itemKey,
-                  kind: item.kind,
-                  metadata: item.metadata,
-                })),
-              )
-              .onConflict((conflict) => conflict.columns(['import_id', 'item_key']).doNothing())
-              .returning('item_key')
-              .execute();
+      // Every pass registers all items again, while jobs finish those of the last one. An insert would wait for the
+      // jobs whose items it conflicts with, and they wait for the import's row, which is locked here. So the items that
+      // are there already are left out.
+      const known = await trx
+        .selectFrom('takeout_import_item')
+        .select('item_key')
+        .where('import_id', '=', importId)
+        .execute();
+      const registered = new Set(known.map(({ item_key }) => item_key));
+      const added = items.filter(({ itemKey }) => !registered.has(itemKey));
+      let inserted = 0;
+      for (let offset = 0; offset < added.length; offset += INSERT_CHUNK_ITEMS) {
+        const rows = await trx
+          .insertInto('takeout_import_item')
+          .values(
+            added.slice(offset, offset + INSERT_CHUNK_ITEMS).map((item) => ({
+              import_id: importId,
+              item_key: item.itemKey,
+              kind: item.kind,
+              metadata: item.metadata,
+            })),
+          )
+          .onConflict((conflict) => conflict.columns(['import_id', 'item_key']).doNothing())
+          .returning('item_key')
+          .execute();
+        inserted += rows.length;
+      }
 
       await trx
         .updateTable('takeout_import')
         .set({
-          total: sql<number>`COALESCE(total, 0) + ${inserted.length}`,
+          total: sql<number>`COALESCE(total, 0) + ${inserted}`,
           status: ImportProgressStatusEnum.Uploading,
           error: null,
         })

@@ -15,6 +15,7 @@
   } from "@lucide/svelte";
   import { goto, invalidateAll } from "$app/navigation";
   import { page } from "$app/state";
+  import { untrack } from "svelte";
   import {
     activityControllerDeleteById,
     activityControllerGetById,
@@ -41,7 +42,11 @@
     activityTypeSettings,
     sportIcon,
   } from "#lib/activity-types.ts";
-  import { bestEffortLabel, bestEffortRecordName } from "#lib/best-efforts.ts";
+  import {
+    bestEffortLabel,
+    bestEffortRecordName,
+    powerDurationLabel,
+  } from "#lib/best-efforts.ts";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { Checkbox } from "kumo-svelte/components/checkbox";
@@ -60,7 +65,13 @@
     videoUploads,
   } from "#lib/video-upload.svelte.ts";
   import { mediaAccept, splitMedia, videoCapability } from "#lib/video.ts";
-  import { photoChanges } from "#lib/photo-edits.ts";
+  import { photoChanges, sendPhotoChanges } from "#lib/photo-edits.ts";
+  import {
+    pickedPhotos,
+    sendPhotos,
+    type FailedPhotos,
+    type PickedPhoto,
+  } from "#lib/photo-upload.ts";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
   import SetsEditor from "#lib/components/strength/SetsEditor.svelte";
@@ -78,7 +89,10 @@
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import { userDisplayName } from "#lib/user-name.ts";
   import { canEditActivity } from "#lib/activity-access.ts";
-  import { subscribeToActivityEvents } from "#lib/realtime.ts";
+  import {
+    activityEventsOpen,
+    subscribeToActivityEvents,
+  } from "#lib/realtime.ts";
   import {
     activityName,
     distance,
@@ -145,17 +159,21 @@
   >(null);
   let likersOpen = $state(false);
   let likersLoading = $state(false);
+  let likersFailed = $state(false);
   let photoInput = $state<HTMLInputElement>();
   let uploadingPhotos = $state(false);
   // Photos the server has taken but not yet made ready to show.
   let processingPhotoIds = $state<string[]>([]);
   let photoError = $state("");
+  // The photos of the last upload that are not on the activity.
+  let failedPhotos = $state.raw<FailedPhotos | null>(null);
   let stravaNotice = $state<{
     variant: "error" | "alert";
     title: string;
     description?: string;
   } | null>(null);
   let photoPoll: ReturnType<typeof setTimeout> | undefined;
+  let left = false;
   const canEditCurrentActivity = $derived(
     canEditActivity(activity.userId, data.user?.id),
   );
@@ -171,6 +189,11 @@
     return () => {
       current = false;
     };
+  });
+  // The videos the server is still converting, or could not convert, also show after the page is reloaded.
+  $effect(() => {
+    if (videoSupport.enabled && canEditCurrentActivity)
+      void videoUploads.resume(data.activity.id);
   });
   // The owner's videos still uploading or converting; once the activity shows one, its tile goes.
   const ownVideos = $derived(videoUploads.forActivity(activity.id));
@@ -330,11 +353,13 @@
   };
   let highlightedRange = $state<HighlightRange | null>(null);
   let graphPointTime = $state<number | null>(null);
+  /** The page has the whole track and the analysis already, and takes neither from a later answer. */
+  const WITHOUT_GRAPHS = { track: "simplified", analysis: "none" } as const;
   async function refreshActivityDetail() {
     try {
       const detail = (await runRequest(
         activityControllerGetById(
-          { id: data.activity.id },
+          { id: data.activity.id, ...WITHOUT_GRAPHS },
           getSdkRequestOptions(),
         ),
       )) as unknown as ActivityDetail;
@@ -360,7 +385,10 @@
     try {
       keepMatches(
         (await runRequest(
-          activityControllerGetById({ id }, getSdkRequestOptions()),
+          activityControllerGetById(
+            { id, ...WITHOUT_GRAPHS },
+            getSdkRequestOptions(),
+          ),
         )) as unknown as ActivityDetail,
       );
     } catch {
@@ -410,6 +438,14 @@
           void refreshActivityDetail();
       },
     );
+    // On an open connection, the event about what the server computed may have come while this page loaded.
+    untrack(() => {
+      if (
+        activityEventsOpen(data.eventsUrl) &&
+        (activity.metrics === null || activity.bestEfforts === null)
+      )
+        void refreshActivityDetail();
+    });
     return unsubscribe;
   });
 
@@ -498,7 +534,7 @@
     const notes = draftDescription.trim() || null;
     if (!ops.length && name === workout.name && notes === workout.notes)
       return false;
-    await runRequest(
+    const doc = (await runRequest(
       strengthControllerEditFinished(
         {
           id: workout.id,
@@ -506,17 +542,23 @@
         },
         getSdkRequestOptions(),
       ),
-    );
+    )) as WorkoutDoc;
+    // The rest of the form is saved after this and can fail. A retry then starts from this revision.
+    workoutDoc = doc;
+    draftBlocks = structuredClone(doc.workout.blocks);
     return ops.length > 0;
   }
 
   async function loadLikers() {
     if (likers !== null || likersLoading) return;
     likersLoading = true;
+    likersFailed = false;
     try {
       likers = await runRequest(
         socialControllerLikers({ id: activity.id }, getSdkRequestOptions()),
       );
+    } catch {
+      likersFailed = true;
     } finally {
       likersLoading = false;
     }
@@ -665,46 +707,44 @@
           getSdkRequestOptions(),
         ),
       )) as unknown as Activity;
-      updatedActivity = updated;
+      // The answer has no photos, and those on the page can be newer than the ones it was loaded with.
+      updatedActivity = { ...(updatedActivity ?? {}), ...updated };
       await savePhotos();
       editing = false;
       workoutDoc = null;
-      if (setsChanged) await invalidateAll();
     } catch {
       editError = t("could_not_save_activity");
     } finally {
       saving = false;
+      if (setsChanged) await invalidateAll();
     }
   }
 
   /** Deletes the photos the athlete removed in the editor, then gives the moved ones their new places. */
   async function savePhotos() {
-    const { remove, reorder } = photoChanges(
+    const changes = photoChanges(
       photosAtEdit,
       draftPhotos.map((photo) => photo.id),
     );
-    if (!remove.length && !reorder.length) return;
+    if (!changes.remove.length && !changes.reorder.length) return;
+    const activityId = activity.id;
     try {
-      for (const imageId of remove) {
-        await runRequest(
-          activityImageControllerDelete(
-            { activityId: activity.id, imageId },
-            getSdkRequestOptions(),
+      await sendPhotoChanges(changes, {
+        remove: (imageId) =>
+          runRequest(
+            activityImageControllerDelete(
+              { activityId, imageId },
+              getSdkRequestOptions(),
+            ),
           ),
-        );
-      }
-      for (const { id: imageId, sortOrder } of reorder) {
-        await runRequest(
-          activityImageControllerUpdate(
-            {
-              activityId: activity.id,
-              imageId,
-              activityImageUpdateDto: { sortOrder },
-            },
-            getSdkRequestOptions(),
+        reorder: ({ id: imageId, sortOrder }) =>
+          runRequest(
+            activityImageControllerUpdate(
+              { activityId, imageId, activityImageUpdateDto: { sortOrder } },
+              getSdkRequestOptions(),
+            ),
           ),
-        );
-      }
+      });
     } finally {
       await refreshImages();
       // A retry after a failure starts from the photos the server has now.
@@ -733,7 +773,7 @@
   /** Checks every two seconds for two minutes for the photos still being processed. */
   function waitForPhotos(attempt = 0) {
     clearTimeout(photoPoll);
-    if (processingPhotoIds.length === 0) return;
+    if (left || processingPhotoIds.length === 0) return;
     if (attempt >= 60) {
       processingPhotoIds = [];
       photoError = t("photos_not_processed");
@@ -745,25 +785,36 @@
     }, 2_000);
   }
 
-  $effect(() => () => clearTimeout(photoPoll));
+  $effect(() => () => {
+    left = true;
+    clearTimeout(photoPoll);
+  });
 
-  async function uploadPhotos(files: File[]) {
-    if (files.length === 0) return;
+  /** Sends the photos. `before` holds the ones an earlier try failed on for good, which the message keeps naming. */
+  async function uploadPhotos(photos: PickedPhoto[], before?: FailedPhotos) {
+    if (photos.length === 0) return;
+    // Every photo goes to this activity, also when the athlete opens another one meanwhile.
+    const { id } = activity;
     uploadingPhotos = true;
     photoError = "";
+    failedPhotos = null;
     const uploaded: string[] = [];
     try {
-      for (const file of files) {
+      const failed = await sendPhotos(photos, async (file) => {
         const image = (await runRequest(
           activityImageControllerUpload(
-            { id: activity.id, filename: file.name, body: file },
+            { id, filename: file.name, body: file },
             getSdkRequestOptions(),
           ),
         )) as unknown as ActivityImage;
         uploaded.push(image.id);
-      }
-    } catch {
-      photoError = t("could_not_upload_photos");
+      });
+      failedPhotos = {
+        ...failed,
+        tooLarge: [...(before?.tooLarge ?? []), ...failed.tooLarge],
+        refused: [...(before?.refused ?? []), ...failed.refused],
+        blocked: failed.blocked ?? before?.blocked,
+      };
     } finally {
       uploadingPhotos = false;
       if (photoInput) photoInput.value = "";
@@ -772,6 +823,30 @@
     await refreshImages();
     waitForPhotos();
   }
+
+  function photoNames(photos: PickedPhoto[]) {
+    const shown = photos.slice(0, 5).map(({ label }) => label);
+    const names = shown.join(", ");
+    const count = photos.length - shown.length;
+    return count ? t("photos_and_more", { photos: names, count }) : names;
+  }
+
+  const failedPhotosText = $derived.by(() => {
+    if (!failedPhotos) return "";
+    const { tooLarge, refused, blocked, unsent } = failedPhotos;
+    return [
+      tooLarge.length &&
+        t("photos_too_large", { photos: photoNames(tooLarge) }),
+      refused.length && t("photos_refused", { photos: photoNames(refused) }),
+      blocked &&
+        (blocked.ray
+          ? t("photo_blocked_ray", { ray: blocked.ray })
+          : t("photo_blocked")),
+      unsent.length && t("photos_not_uploaded", { photos: photoNames(unsent) }),
+    ]
+      .filter(Boolean)
+      .join(" ");
+  });
 
   /** Sends picked photos through the photo upload and videos through the chunked video upload. */
   function addMedia(files: File[]) {
@@ -786,7 +861,9 @@
         if (error) errors.push(error);
       }
     videoError = [...new Set(errors)].join(" ");
-    void uploadPhotos(images);
+    void uploadPhotos(
+      pickedPhotos(images, (number) => t("photo_number", { number })),
+    );
   }
 
   async function deleteActivity() {
@@ -832,6 +909,15 @@
       >{rank === 1 ? "PR" : rank}</small
     >
   </span>
+{/snippet}
+
+{#snippet sendPhotosAgain()}
+  <Banner.Action
+    variant="secondary"
+    onclick={() =>
+      failedPhotos && void uploadPhotos(failedPhotos.unsent, failedPhotos)}
+    >{t("try_again")}</Banner.Action
+  >
 {/snippet}
 
 {#snippet mapTypePreview(type: ActivityMapType)}
@@ -1052,6 +1138,10 @@
             {#if likersLoading}
               <span class="px-2 py-1.5 text-base text-kumo-subtle"
                 >{t("loading")}</span
+              >
+            {:else if likersFailed}
+              <span class="px-2 py-1.5 text-base text-kumo-danger" role="alert"
+                >{t("could_not_load_likers")}</span
               >
             {:else if likers?.length}
               {#each likers as liker}
@@ -1285,6 +1375,15 @@
   {#if photoError}
     <div class="mt-6"><Banner variant="error" text={photoError} /></div>
   {/if}
+  {#if failedPhotosText}
+    <div class="mt-6 wrap-anywhere">
+      <Banner
+        variant="error"
+        title={failedPhotosText}
+        action={failedPhotos?.canRetry ? sendPhotosAgain : undefined}
+      />
+    </div>
+  {/if}
   {#if videoError}
     <div class="mt-6"><Banner variant="error" text={videoError} /></div>
   {/if}
@@ -1373,6 +1472,7 @@
         <div class="lg:col-span-full">
           <ActivityProfile
             points={activity.analysis?.profile ?? []}
+            unitSystem={data.unitSystem}
             selection={highlightedRange}
             pointTime={graphPointTime}
             onPointHover={highlightGraphPoint}
@@ -1409,9 +1509,7 @@
       >
       <div class="grid min-w-0 flex-1 basis-60 gap-1">
         <h2 class="text-lg font-semibold">
-          {activity.matchedRouteCount}
-          {activity.matchedRouteCount === 1 ? t("activity") : t("activities")} on
-          this route
+          {t("activities_on_route", { count: activity.matchedRouteCount })}
         </h2>
         <p class="text-base text-kumo-subtle">{t("compare_matched_efforts")}</p>
       </div>
@@ -1615,7 +1713,7 @@
                   {#if achievement}{@render medal(achievement.rank)}{/if}
                 </div>
                 <div class="font-semibold" role="cell">
-                  {bestEffortLabel(effort.type).replace(" power", "")}
+                  {powerDurationLabel(effort.type)}
                 </div>
                 <div role="cell">{Math.round(effort.value)} W</div>
                 <div class="text-right text-kumo-subtle" role="cell">

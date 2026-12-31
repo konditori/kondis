@@ -19,7 +19,6 @@ services:
       PGDATA: /var/lib/postgresql/${POSTGRES_MAJOR_VERSION:-18}/docker
       POSTGRES_INITDB_ARGS: --data-checksums
       KONDIS_DB_STORAGE_TYPE: ${KONDIS_DB_STORAGE_TYPE:-HDD}
-      KONDIS_DB_RUNTIME_USERNAME: ${KONDIS_DB_RUNTIME_USERNAME:-kondis_runtime}
     volumes:
       - ${KONDIS_DB_DATA_DIR:?KONDIS_DB_DATA_DIR must be set}:/var/lib/postgresql
       # A stable self-signed certificate works with Hyperdrive when its public
@@ -36,8 +35,6 @@ services:
       - runtime_password
     shm_size: 128mb
     restart: unless-stopped
-    healthcheck:
-      disable: false
 
 secrets:
   migrator_username:

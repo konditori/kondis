@@ -5,19 +5,16 @@ packages:
   - web
   - e2e
   - sites/*
-  - packages/*
 
 dedupePeerDependents: false
 preferWorkspacePackages: true
 injectWorkspacePackages: true
-shamefullyHoist: false
 verifyDepsBeforeRun: install
 
 overrides:
   image-size: npm:image-size-next@2.1.1
   'js-yaml@>=4.0.0 <4.3.2': 4.3.2
   '@ai-sdk/provider-utils@>=4.0.0-beta.10 <4.0.33': 4.0.33
-  'js-yaml@>=5.0.0 <=5.2.1': 5.2.2
   'nanoid@<3.3.18': 3.3.18
   'qs@<6.16.0': 6.16.0
   # Security overrides for transitive dependencies until their parents widen ranges.
@@ -56,31 +53,20 @@ overrides:
   'parse5@>=7.0.0 <8.1.1': 8.1.1
 
 allowBuilds:
-  '@scarf/scarf': false
   # SWC compiles TypeScript for the dev server and CLI scripts.
   '@swc/core': true
   bcrypt: true
   core-js: false
   cpu-features: false
   esbuild: false
-  postman-code-generators: false
   protobufjs: false
   sharp: true
   ssh2: false
-  # Native binary resolver behind eslint-import-resolver-typescript, which import-x/no-cycle
-  # needs in order to follow `src/*` path-alias imports.
-  unrs-resolver: true
   vue-demi: true
   workerd: true
 
 patchedDependencies:
+  bcrypt-ts@8.0.1: patches/bcrypt-ts@8.0.1.patch
   braces@3.0.3: patches/braces@3.0.3.patch
   domutils@4.1.2: patches/domutils@4.1.2.patch
   http-cache-semantics@4.3.0: patches/http-cache-semantics@4.3.0.patch
-
-minimumReleaseAgeExclude:
-  - http-cache-semantics@4.3.0
-  - source-map-js@1.3.0
-  - ws@7.5.14
-  - ws@8.23.0
-  - http-proxy-middleware@2.0.12

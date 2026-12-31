@@ -38,13 +38,35 @@ export class UserRepository {
       .execute();
   }
 
+  /**
+   * Stores a picture and returns the one it replaces, whose files are the caller's to delete. Of two pictures stored at
+   * the same time, the second replaces the first.
+   */
   setAvatar(id: string, avatarPath: string, mimeType: string, size: number) {
+    return this.replaceAvatar(id, { avatar_path: avatarPath, avatar_mime_type: mimeType, avatar_size: size });
+  }
+
+  /**
+   * Removes the picture and returns it.
+   */
+  clearAvatar(id: string) {
+    return this.replaceAvatar(id, { avatar_path: null, avatar_mime_type: null, avatar_size: null });
+  }
+
+  private replaceAvatar(
+    id: string,
+    avatar: { avatar_path: string | null; avatar_mime_type: string | null; avatar_size: number | null },
+  ) {
     return this.db
+      .with('previous', (db) =>
+        db.selectFrom('user').select(['id', 'avatar_path', 'avatar_size']).where('id', '=', id).forUpdate(),
+      )
       .updateTable('user')
-      .set({ avatar_path: avatarPath, avatar_mime_type: mimeType, avatar_size: size })
-      .where('id', '=', id)
-      .returning(['avatar_path', 'avatar_mime_type', 'avatar_size'])
-      .executeTakeFirstOrThrow();
+      .from('previous')
+      .set(avatar)
+      .whereRef('user.id', '=', 'previous.id')
+      .returning(['previous.avatar_path', 'previous.avatar_size'])
+      .executeTakeFirst();
   }
 
   /**
@@ -60,15 +82,6 @@ export class UserRepository {
       return Promise.resolve(undefined);
     }
     return this.db.updateTable('user').set(set).where('id', '=', id).executeTakeFirst();
-  }
-
-  clearAvatar(id: string) {
-    return this.db
-      .updateTable('user')
-      .set({ avatar_path: null, avatar_mime_type: null, avatar_size: null })
-      .where('id', '=', id)
-      .returning(['avatar_path', 'avatar_mime_type', 'avatar_size'])
-      .executeTakeFirstOrThrow();
   }
 
   create(input: NewUserInput, executor: KondisExecutor = this.db) {

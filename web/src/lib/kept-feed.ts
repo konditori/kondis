@@ -1,21 +1,30 @@
 import { browser } from "$app/env";
-import { currentFirstPage, type Feed } from "#lib/feed.ts";
+import { currentFirstPage, restoreFeed, type Feed } from "#lib/feed.ts";
 import type { ActivityPage, LiveActivity } from "#lib/types.ts";
 
 type KeptFeed = Pick<ActivityPage, "activities" | "nextCursor"> & {
   liveActivities: LiveActivity[];
 };
 
+/** A feed that was on screen this recently is shown at once. An older one only when the server cannot send another. */
+const FRESH_MS = 10 * 60_000;
+
 /** More than this is not worth drawing at once, such as when an import went by. */
 const KEPT_MAX = 50;
 
 /** The first page of the home feed as this tab last had it. Never on the server, where every account would share it. */
 let kept: KeptFeed | undefined;
+let keptAt = 0;
 
 export const keptFeed = () => kept;
 
+/** Not performance.now(): that stops in some browsers while the computer sleeps. */
+export const keptFeedIsFresh = () => Date.now() - keptAt < FRESH_MS;
+
 export function keepFeed(feed: KeptFeed) {
-  if (browser) kept = feed;
+  if (!browser) return;
+  kept = feed;
+  keptAt = Date.now();
 }
 
 export function forgetFeed() {
@@ -26,8 +35,56 @@ export function forgetFeed() {
 export function updateKeptFeed(feed: Feed, liveActivities: LiveActivity[]) {
   if (!kept) return;
   const page = currentFirstPage(kept, feed);
-  kept =
-    page.activities.length > KEPT_MAX ? undefined : { ...page, liveActivities };
+  if (page.activities.length > KEPT_MAX) forgetFeed();
+  else keepFeed({ ...page, liveActivities });
+}
+
+/** Where the browser keeps `scrolled` for when this tab loads the page again. */
+const SCROLLED_KEY = "kondis:scrolled-feed";
+
+/**
+ * The home feed as far down as this tab has scrolled it, for going back to any earlier visit. There is one for all of
+ * them: a copy per visit fills the 5 MB that a tab may store, and then nothing more is saved.
+ */
+let scrolled: { account?: string; feed: Feed } | undefined;
+let unsaved = false;
+
+/** Of this account only: the tab keeps it when someone else signs in. */
+export function scrolledFeed(account?: string) {
+  scrolled ??= readScrolled();
+  return scrolled?.account === account ? scrolled?.feed : undefined;
+}
+
+/** Adds what a visit to the feed has loaded. A feed that was not scrolled has nothing to add. */
+export function keepScrolledFeed(feed: Feed, account?: string) {
+  if (feed.pageCursor === undefined) return;
+  const before = scrolledFeed(account);
+  if (before === feed) return;
+  // An earlier visit can have gone further down.
+  scrolled = { account, feed: before ? restoreFeed(feed, before) : feed };
+  unsaved = true;
+  // Writing takes a while, so not each time the feed is left. SvelteKit can call this after the listeners have run.
+  if (document.visibilityState === "hidden") saveScrolled();
+  addEventListener("visibilitychange", saveScrolled);
+  addEventListener("pagehide", saveScrolled);
+}
+
+function saveScrolled() {
+  if (!unsaved) return;
+  unsaved = false;
+  try {
+    sessionStorage.setItem(SCROLLED_KEY, JSON.stringify(scrolled));
+  } catch {
+    // Full or forbidden. Going back still works until the page is loaded again.
+  }
+}
+
+function readScrolled(): typeof scrolled {
+  try {
+    return JSON.parse(sessionStorage.getItem(SCROLLED_KEY)!) ?? undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

@@ -50,11 +50,7 @@ struct ActivityDiscussionView: View {
     @ViewBuilder
     private var comments: some View {
         let thread = model.thread
-        if model.queuedForSync {
-            Text(tr("saved_waiting_to_sync"))
-                .foregroundStyle(Palette.textMuted)
-                .listRowBackground(Color.clear)
-        } else if !thread.loaded, model.commentsLoading {
+        if !thread.loaded, model.commentsLoading {
             HStack {
                 Spacer()
                 ProgressView()
@@ -131,7 +127,7 @@ struct ActivityDiscussionView: View {
                     .frame(width: 44, height: 44)
                     .foregroundStyle(blank ? Palette.textMuted : Palette.accentText)
                 }
-                .disabled(blank || model.commenting || model.queuedForSync)
+                .disabled(blank || model.commenting)
                 .accessibilityLabel(tr("post"))
                 .accessibilityIdentifier("discussion-post")
             }

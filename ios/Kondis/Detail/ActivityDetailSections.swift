@@ -124,7 +124,7 @@ struct DetailStats: View {
             } else {
                 strip([
                     StatItem(label: tr("distance"), value: formatDistance(metrics?.distance, units: units)),
-                    ActivityDetailRules.isRun(activity.sport)
+                    isPaceSport(activity.sport)
                         ? StatItem(label: tr("pace"), value: formatPace(metrics?.avgSpeed, units: units))
                         : StatItem(label: tr("average_speed"), value: formatSpeed(metrics?.avgSpeed, units: units)),
                     StatItem(label: tr("moving_time"), value: formatDuration(metrics?.movingTime ?? metrics?.elapsedTime)),

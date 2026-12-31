@@ -204,14 +204,18 @@ class ServerCapabilityProber
                         .host(issuerUrl.host)
                         .port(issuerUrl.port)
                         .build()
-                return listOf("oauth-authorization-server", "openid-configuration").map { suffix ->
-                    origin
-                        .newBuilder()
-                        .addPathSegments(".well-known/$suffix")
-                        .apply { if (path.isNotEmpty()) addPathSegments(path) }
-                        .build()
-                        .toString()
-                }
+                val beforePath =
+                    listOf("oauth-authorization-server", "openid-configuration").map { suffix ->
+                        origin
+                            .newBuilder()
+                            .addPathSegments(".well-known/$suffix")
+                            .apply { if (path.isNotEmpty()) addPathSegments(path) }
+                            .build()
+                            .toString()
+                    }
+                // OpenID Connect itself puts it after the issuer's path, as Keycloak does.
+                val afterPath = "${issuer.trimEnd('/')}/.well-known/openid-configuration"
+                return if (path.isEmpty()) beforePath else beforePath + afterPath
             }
         }
     }

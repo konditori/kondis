@@ -1,16 +1,23 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 
 import type { ApiEnv } from 'src/api/auth';
+import { visibleMedia } from 'src/api/routes/activity-image';
 import { readChunk } from 'src/api/routes/upload';
 import { jsonBodyMiddleware } from 'src/api/validation';
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import { ActivityVideoCreateSchema, ActivityVideoUploadSchema } from 'src/dtos/activity-image.dto';
+import {
+  ActivityUnfinishedVideoListSchema,
+  ActivityVideoCreateSchema,
+  ActivityVideoUploadSchema,
+  type ActivityVideoUploadDto,
+} from 'src/dtos/activity-image.dto';
 import type { PromiseService } from 'src/effect';
 import type { ActivityVideoService } from 'src/services/activity-video.service';
 
 export type ActivityVideoRouteService = Pick<
   PromiseService<ActivityVideoService>,
-  'createUpload' | 'getUpload' | 'receiveChunk'
+  'createUpload' | 'getUpload' | 'listUnfinished' | 'receiveChunk'
 >;
 
 const activityParams = z.object({ id: z.string() });
@@ -84,6 +91,29 @@ const statusRoute = createRoute({
   tags: ['activity-images'],
 });
 
+const listRoute = createRoute({
+  method: 'get',
+  path: '/activities/{id}/videos',
+  operationId: 'ActivityVideoController_list',
+  request: { params: activityParams },
+  responses: {
+    200: {
+      description: 'The videos that are waiting to be converted, being converted, or could not be converted',
+      content: {
+        'application/json': {
+          schema: ActivityUnfinishedVideoListSchema.openapi('ActivityUnfinishedVideoListDto_Output'),
+        },
+      },
+    },
+    404: { description: 'The activity does not exist or is not yours' },
+  },
+  summary: 'List the videos of one of your activities that are not ready to watch',
+  tags: ['activity-images'],
+});
+
+const toResponse = (context: Context<ApiEnv>, result: ActivityVideoUploadDto) =>
+  uploadResponse.parse({ ...result, video: visibleMedia(context, result.video) });
+
 export const registerActivityVideoRoutes = (app: OpenAPIHono<ApiEnv>, videos: ActivityVideoRouteService): void => {
   app.openapi(createRoute_, async (context) => {
     const result = await videos.createUpload(
@@ -91,7 +121,14 @@ export const registerActivityVideoRoutes = (app: OpenAPIHono<ApiEnv>, videos: Ac
       context.req.valid('json'),
       context.get('user').id,
     );
-    return context.json(uploadResponse.parse(result), 201);
+    return context.json(toResponse(context, result), 201);
+  });
+  app.openapi(listRoute, async (context) => {
+    const unfinished = await videos.listUnfinished(context.req.valid('param').id, context.get('user').id);
+    return context.json(
+      unfinished.map((item) => ({ ...item, video: visibleMedia(context, item.video) })),
+      200,
+    );
   });
   app.openapi(chunkRoute, async (context) => {
     const { activityId, videoId } = context.req.valid('param');
@@ -103,10 +140,10 @@ export const registerActivityVideoRoutes = (app: OpenAPIHono<ApiEnv>, videos: Ac
       body,
       context.get('user').id,
     );
-    return context.json(uploadResponse.parse(result), 200);
+    return context.json(toResponse(context, result), 200);
   });
   app.openapi(statusRoute, async (context) => {
     const { activityId, videoId } = context.req.valid('param');
-    return context.json(uploadResponse.parse(await videos.getUpload(activityId, videoId, context.get('user').id)), 200);
+    return context.json(toResponse(context, await videos.getUpload(activityId, videoId, context.get('user').id)), 200);
   });
 };

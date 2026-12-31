@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import app.kondis.BuildConfig
 import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.KondisDatabase
+import app.kondis.data.remote.dropDeadConnections
 import app.kondis.recording.RecordingPersistence
 import app.kondis.recording.RecordingStore
 import dagger.Provides
@@ -16,6 +17,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import javax.inject.Singleton
@@ -37,11 +39,14 @@ object AppModule {
     fun provideHttpClient(): OkHttpClient =
         OkHttpClient
             .Builder()
+            // The app asks for eight things as it opens. With OkHttp's five at a time, the feed may wait for the others.
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 10 })
             .apply {
                 if (BuildConfig.DEBUG) {
                     addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
                 }
-            }.build()
+            }.dropDeadConnections()
+            .build()
 
     @Provides
     @Singleton

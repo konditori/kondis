@@ -37,9 +37,9 @@ Start PostgreSQL with:
 ./bin/db.sh up
 ```
 
-Do not run `./bin/db.sh migrate` on the 1 GB VPS: it builds the Node server
-image there and can exhaust memory. Run migrations from GitHub Actions or a
-development machine through the Cloudflare Tunnel instead.
+Migrations do not run on this host, which may have only 1 GB of memory. Run
+`mise run postgres:migrate` from GitHub Actions or a development machine
+instead; see [Tunnel-backed migrations](#tunnel-backed-migrations).
 
 The default `HDD` storage preset is intended for a modest VPS.
 
@@ -94,11 +94,12 @@ local listener, runs the migration once, and terminates the proxy afterwards.
 `cloudflared access tcp` opens its upstream WebSocket on demand when the
 migration connects.
 
-The demo workflows do not merely migrate an existing database. Main recreates
-`kondis-demo` on every push, and each internal PR recreates its own
-`kondis-demo-pr-N` database. The administration command refuses any other
+The demo workflows do not merely migrate an existing database. A push to main
+that changes something the demo runs recreates `kondis-demo`, and so does
+running the Demo workflow by hand. Internal PRs with such changes recreate
+their own `kondis-demo-pr-N` database on each push. The administration command refuses any other
 database naming pattern, revokes public database access, creates a restricted
 runtime role, and grants only application DML privileges.
 
-See `deployment/demo/README.md` for workflow configuration and resource
-lifecycle details.
+See [Demo environment](../../sites/developers.kondis.org/docs/demo.md) for
+workflow configuration and resource lifecycle details.

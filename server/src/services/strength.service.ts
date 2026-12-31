@@ -32,7 +32,14 @@ import type {
 } from 'src/dtos/strength.dto';
 import { effectRepository, type EffectRepository } from 'src/effect';
 import { ActivityType, JobName, JobStatus, UnitSystem } from 'src/enum';
-import { BadRequestError, ConflictError, isUniqueViolation, NotFoundError, type AppError } from 'src/errors';
+import {
+  BadRequestError,
+  ConflictError,
+  isDataError,
+  isUniqueViolation,
+  NotFoundError,
+  type AppError,
+} from 'src/errors';
 import type { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
@@ -69,6 +76,7 @@ import {
   buildBests,
   buildLiveProgress,
   buildSummary,
+  changedLifts,
   defaultWorkoutName,
   exerciseOrder,
   findWorkoutRecords,
@@ -80,6 +88,7 @@ import {
 import type { ActivityMetrics, CreateActivityInput, GeoPoint, KondisExecutor, KondisTransaction } from 'src/types';
 import type { JobOf } from 'src/types/jobs';
 import { directActivityRows, toActivityDto } from 'src/utils/direct-activity';
+import { z } from 'zod';
 
 export const DEFAULT_PLATES: PlateStock[] = [
   { weightKg: 25, count: 8 },
@@ -693,7 +702,8 @@ export class StrengthService extends BaseService {
           const ordered = orderSets(blocks, sets);
           const exerciseIds = exerciseOrder(blocks);
           const plannedIds = exerciseOrder(state.blocks);
-          const names = yield* this.exerciseNames(trx, userId, plannedIds);
+          const exercises = yield* this.exerciseDetails(trx, userId, plannedIds);
+          const names = namesOf(exercises);
           const records = yield* this.findRecords(workout, ordered, preferences.e1rmFormula, trx);
           const pausedSeconds =
             workout.paused_seconds + (workout.paused_at ? Math.max(0, secondsBetween(workout.paused_at, endedAt)) : 0);
@@ -756,7 +766,7 @@ export class StrengthService extends BaseService {
             trx,
             userId,
             { workout: finished, blocks, sets },
-            { preferences, records, names },
+            { preferences, records, exercises },
           );
           return { finished, activityId, live };
         }),
@@ -887,10 +897,11 @@ export class StrengthService extends BaseService {
           }
           const { e1rmFormula: formula } = yield* this.getPreferences(userId, trx);
           const current = yield* this.strength.currentRecordsHash(trx, userId, formula);
-          const blocksBefore = yield* this.strength.listBlocks(id, trx);
-          const blockIds = new Set(blocksBefore.map((block) => block.id));
+          const before = yield* this.loadState(trx, row);
+          const blockIds = new Set(before.blocks.map((block) => block.id));
           const patch: WorkoutPatch = {};
           let liftsEdited = false;
+          const writtenSets = new Set<string>();
           for (const op of input.ops) {
             if (op.type === 'workout.update' && !isLocationOnly(op)) {
               return yield* Effect.fail(
@@ -907,6 +918,9 @@ export class StrengthService extends BaseService {
             } else {
               yield* this.applyOp(trx, userId, id, blockIds, op);
               liftsEdited = true;
+              if (op.type === 'set.upsert') {
+                writtenSets.add(op.id);
+              }
             }
           }
           const edited = { ...row, ...patch };
@@ -942,7 +956,14 @@ export class StrengthService extends BaseService {
             revision: row.revision + 1,
           });
           if (liftsEdited) {
-            yield* this.recomputeRecords(trx, userId, formula, exerciseOrder([...blocksBefore, ...state.blocks]));
+            // Unless the records were current, those of the lifts left as they were can be wrong too.
+            const lifts =
+              current === undefined
+                ? exerciseOrder([...before.blocks, ...state.blocks])
+                : changedLifts(before, state, writtenSets);
+            yield* lifts.length > 0
+              ? this.recomputeRecords(trx, userId, formula, lifts)
+              : this.strength.refreshSummaryRecordCounts(trx, userId);
           }
           yield* this.keepRecordsCurrent(trx, userId, formula, current, {
             id,
@@ -1005,7 +1026,8 @@ export class StrengthService extends BaseService {
         imported.map((workout) => this.strengthLogRows(userId, workout, exercises)),
         { progress: (processed, duplicates) => progress({ processed, duplicates }) },
       );
-      if (inserted > 0) {
+      // Also when every workout was already there: an earlier try may have written them and then stopped.
+      if (inserted + duplicates > 0) {
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             yield* this.strength.lockHistory(trx, userId);
@@ -1153,16 +1175,19 @@ export class StrengthService extends BaseService {
           counts.inserted += result.starts.size;
           counts.duplicates += batch.length - result.starts.size;
         });
+      // Why the database would not take these workouts, if it would not. Any other failure ends the import.
+      const refused = (batch: readonly ImportedWorkoutRows[]) =>
+        write(batch).pipe(Effect.as(undefined), Effect.catchIf(isDataError, Effect.succeed));
       for (let offset = 0; offset < workouts.length; offset += IMPORT_BATCH_WORKOUTS) {
         const batch = workouts.slice(offset, offset + IMPORT_BATCH_WORKOUTS);
         if (!options.isolateFailures) {
           yield* write(batch);
-        } else if ((yield* Effect.either(write(batch)))._tag === 'Left') {
+        } else if (yield* refused(batch)) {
           for (const workout of batch) {
-            const one = yield* Effect.either(write([workout]));
-            if (one._tag === 'Left') {
+            const error = yield* refused([workout]);
+            if (error) {
               counts.failed++;
-              this.logger.warn(`Imported workout ${iso(workout.startedAt)} not written: ${String(one.left)}`);
+              this.logger.warn(`Imported workout ${iso(workout.startedAt)} not written: ${String(error)}`);
             }
           }
         }
@@ -1232,12 +1257,16 @@ export class StrengthService extends BaseService {
     storagePath,
   }: JobOf<JobName.StrengthTakeoutImport>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
-      const raw = yield* Effect.either(this.storageRepository.read(storagePath));
-      if (raw._tag === 'Left') {
-        this.logger.warn(`Strength takeout ${storagePath} is gone: ${String(raw.left)}`);
+      const raw = yield* Effect.catchIf(
+        this.storageRepository.read(storagePath),
+        ({ cause }) => (cause as { code?: string } | undefined)?.code === 'ENOENT',
+        () => Effect.succeed(undefined),
+      );
+      if (!raw) {
+        this.logger.warn(`Strength takeout ${storagePath} is gone`);
         return JobStatus.Skipped;
       }
-      const takeout = parseStrengthTakeout(JSON.parse(raw.right.toString('utf8')) as StagedStrengthTakeout);
+      const takeout = parseStrengthTakeout(JSON.parse(raw.toString('utf8')) as StagedStrengthTakeout);
       const hadPreferences = (yield* this.strength.getPreferences(userId)) !== undefined;
       const exercises = yield* this.importTakeoutExercises(userId, takeout, !hadPreferences);
       const routines = yield* this.importTakeoutRoutines(userId, takeout.routines, exercises.resolved);
@@ -1254,7 +1283,8 @@ export class StrengthService extends BaseService {
           .map((workout) => this.takeoutWorkoutRows(userId, workout, exercises.forBlock, routines)),
         { isolateFailures: true },
       );
-      if (inserted > 0) {
+      // Also when every workout was already there: an earlier try may have written them and then stopped.
+      if (inserted + duplicates > 0) {
         yield* inTransaction(this.databaseRepository, (trx) =>
           Effect.gen(this, function* () {
             yield* this.strength.lockHistory(trx, userId);
@@ -1903,7 +1933,7 @@ export class StrengthService extends BaseService {
     known?: {
       preferences: StrengthPreferencesDto;
       records: ReturnType<typeof findWorkoutRecords<StrengthSet>>;
-      names: Map<string, string>;
+      exercises: ExerciseDetails;
     },
     force = false,
   ): Effect.Effect<LiveStrengthEvent | undefined, AppError> {
@@ -1913,11 +1943,17 @@ export class StrengthService extends BaseService {
       }
       const ordered = orderSets(blocks, sets);
       const preferences = known?.preferences ?? (yield* this.getPreferences(userId, trx));
+      const exercises = known?.exercises ?? (yield* this.exerciseDetails(trx, userId, exerciseOrder(blocks)));
       const progress = buildLiveProgress({
         workout,
         blocks,
         ordered,
-        exerciseNames: known?.names ?? (yield* this.exerciseNames(trx, userId, exerciseOrder(blocks))),
+        exercises: new Map(
+          [...exercises].map(([id, { name, equipment, bar_kg }]) => [
+            id,
+            { name, equipment, barKg: equipment === 'barbell' ? (bar_kg ?? preferences.barKg) : null },
+          ]),
+        ),
         records: known?.records ?? (yield* this.findRecords(workout, ordered, preferences.e1rmFormula, trx)),
       });
       const status =
@@ -2096,9 +2132,17 @@ export class StrengthService extends BaseService {
     userId: string,
     ids: readonly string[],
   ): Effect.Effect<Map<string, string>, AppError> {
+    return this.exerciseDetails(trx, userId, ids).pipe(Effect.map(namesOf));
+  }
+
+  private exerciseDetails(
+    trx: KondisTransaction,
+    userId: string,
+    ids: readonly string[],
+  ): Effect.Effect<ExerciseDetails, AppError> {
     return this.strength
       .getExerciseNames(userId, ids, trx)
-      .pipe(Effect.map((exercises) => new Map(exercises.map((exercise) => [exercise.id, exercise.name]))));
+      .pipe(Effect.map((exercises) => new Map(exercises.map((exercise) => [exercise.id, exercise]))));
   }
 
   /**
@@ -2425,6 +2469,10 @@ const recordsKey = (records: readonly Omit<RecordRow, 'id'>[] = []): string =>
 const secondsBetween = (from: Date | string, to: Date | string) =>
   Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000);
 
+type ExerciseDetails = Map<string, Awaited<ReturnType<StrengthRepository['getExerciseNames']>>[number]>;
+
+const namesOf = (exercises: ExerciseDetails) => new Map([...exercises].map(([id, { name }]) => [id, name]));
+
 const emptyProgress = (workoutId: string, workoutName: string): LiveStrengthProgress => ({
   workoutId,
   workoutName,
@@ -2470,5 +2518,5 @@ const encodeCursor = (startedAt: Date, id: string) => `${startedAt.toISOString()
 const decodeCursor = (cursor: string): { startedAt: Date; id: string } | undefined => {
   const [startedAt, id] = cursor.split('_', 2);
   const date = new Date(startedAt ?? '');
-  return id && !Number.isNaN(date.getTime()) ? { startedAt: date, id } : undefined;
+  return z.uuid().safeParse(id).success && !Number.isNaN(date.getTime()) ? { startedAt: date, id: id! } : undefined;
 };

@@ -18,7 +18,10 @@ export const ActivityImageSchema = z.object({
   error: z.string().nullable().describe('Why a video could not be converted'),
   thumbnail: z.string().nullable(),
   preview: z.string().nullable(),
-  original: z.string().nullable(),
+  original: z
+    .string()
+    .nullable()
+    .describe('The file as it was uploaded. Null for an API key or OAuth token without the location:read scope'),
   video: z
     .string()
     .nullable()
@@ -49,8 +52,15 @@ export const ActivityVideoUploadSchema = z.object({
   }),
 });
 
+export const ActivityUnfinishedVideoSchema = ActivityVideoUploadSchema.extend({
+  filename: z.string().describe('The name of the video file, as it was uploaded'),
+});
+
+export const ActivityUnfinishedVideoListSchema = z.array(ActivityUnfinishedVideoSchema);
+
 export type ActivityImageDto = z.output<typeof ActivityImageSchema>;
 export type ActivityImageListDto = z.output<typeof ActivityImageListSchema>;
 export type ActivityImageUpdateDto = z.output<typeof ActivityImageUpdateSchema>;
 export type ActivityVideoCreateDto = z.output<typeof ActivityVideoCreateSchema>;
 export type ActivityVideoUploadDto = z.output<typeof ActivityVideoUploadSchema>;
+export type ActivityUnfinishedVideoDto = z.output<typeof ActivityUnfinishedVideoSchema>;

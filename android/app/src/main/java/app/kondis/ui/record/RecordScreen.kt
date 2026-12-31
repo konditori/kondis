@@ -78,6 +78,7 @@ import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isCyclingSport
 import app.kondis.model.sportLabel
 import app.kondis.recording.RecordingMode
 import app.kondis.recording.TrackPoint
@@ -223,6 +224,7 @@ fun RecordScreen(
             onPause = onPause,
             onResume = onResume,
             onFinish = onFinish,
+            onDiscard = onDiscard,
             onShareLive = onShareLive,
             onReset = onReset,
             modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { panelHeightPx = it.height },
@@ -314,12 +316,13 @@ private fun RecordPanel(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onFinish: () -> Unit,
+    onDiscard: () -> Unit,
     onShareLive: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val recording = state.recording
-    val isRide = state.sport in setOf("ride", "mountain_bike_ride", "gravel_ride", "e_bike_ride", "virtual_ride")
+    val isRide = isCyclingSport(state.sport)
     val paused = recording.mode == RecordingMode.Paused
     Column(modifier.fillMaxWidth().background(Kondis.colors.surface)) {
         Hairline()
@@ -369,6 +372,7 @@ private fun RecordPanel(
                     onPause = onPause,
                     onResume = onResume,
                     onFinish = onFinish,
+                    onDiscard = onDiscard,
                     onShareLive = onShareLive,
                     onReset = onReset,
                 )
@@ -425,9 +429,11 @@ private fun RecordActions(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onFinish: () -> Unit,
+    onDiscard: () -> Unit,
     onShareLive: () -> Unit,
     onReset: () -> Unit,
 ) {
+    var showDiscardDialog by remember { mutableStateOf(false) }
     val recording = state.recording
     when (recording.mode) {
         RecordingMode.Idle -> {
@@ -489,6 +495,11 @@ private fun RecordActions(
                         )
                     }
                 }
+                // The only way out without a GPS fix, when there is nothing to finish.
+                TextButton(onClick = { showDiscardDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("discard_activity"), color = Kondis.colors.danger)
+                }
+                if (showDiscardDialog) DiscardDialog(onDiscard, onDismiss = { showDiscardDialog = false })
             }
         }
 
@@ -630,20 +641,26 @@ private fun PostRecordingScreen(
             }
         }
     }
-    if (showDiscardDialog) {
-        AlertDialog(
-            onDismissRequest = { showDiscardDialog = false },
-            title = { Text(tr("discard_activity")) },
-            text = { Text(tr("discard_activity_confirmation")) },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDiscardDialog = false
-                    onDiscard()
-                }) { Text(tr("discard"), color = Kondis.colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { showDiscardDialog = false }) { Text(tr("keep_activity")) } },
-        )
-    }
+    if (showDiscardDialog) DiscardDialog(onDiscard, onDismiss = { showDiscardDialog = false })
+}
+
+@Composable
+private fun DiscardDialog(
+    onDiscard: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("discard_activity")) },
+        text = { Text(tr("discard_activity_confirmation")) },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onDiscard()
+            }) { Text(tr("discard"), color = Kondis.colors.danger) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("keep_activity")) } },
+    )
 }
 
 private val commonRecordSports =

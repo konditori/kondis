@@ -16,6 +16,8 @@
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import ActivityCard from "#lib/components/ActivityCard.svelte";
+  import LiveDot from "#lib/components/LiveDot.svelte";
+  import LivePill from "#lib/components/LivePill.svelte";
   import LiveStrengthCard from "#lib/components/strength/LiveStrengthCard.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import RouteMap from "#lib/components/RouteMap.svelte";
@@ -28,13 +30,21 @@
   import {
     addFeedActivity,
     addFeedPage,
+    feedDownTo,
+    feedPlace,
     firstFeedPage,
     refreshFeed,
     reloadFeed,
     restoreFeed,
-    type Feed,
+    type FeedPlace,
   } from "#lib/feed.ts";
-  import { keepFeed, keptFeed, updateKeptFeed } from "#lib/kept-feed.ts";
+  import {
+    keepFeed,
+    keepScrolledFeed,
+    keptFeed,
+    scrolledFeed,
+    updateKeptFeed,
+  } from "#lib/kept-feed.ts";
   import { applyLiveActivities } from "#lib/live-activity.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import type { Activity, ActivityPage, LiveActivity } from "#lib/types.ts";
@@ -70,11 +80,14 @@
   let searchAppendedActivities = $state.raw<Activity[]>([]);
   let searchCursor = $state<string | null>(null);
   let searchTotal = $state<number>();
-  let searchLoading = $state(false);
+  let searchLoading = $state(untrack(() => query.trim().length > 0));
   let searchError = $state(false);
+  let searchRetries = $state(0);
   let searchGeneration = 0;
   let loading = $state(false);
   let loadError = $state(false);
+  // Of a feed from memory. A feed that never loaded is `data.unavailable`.
+  let refreshError = $state(false);
   // The server-rendered list is only a snapshot: the page HTML may come from
   // the CDN cache, so the client reconciles live activities itself.
   let liveActivitiesOverride = $state.raw<LiveActivity[] | null>(null);
@@ -115,9 +128,13 @@
     hasSearch ? t("search_results_for", { query: query.trim() }) : t("home"),
   );
   const resultSummary = $derived(
-    searchTotal === 1
-      ? t("activity_found", { count: searchTotal })
-      : t("activities_found", { count: searchTotal ?? 0 }),
+    searchLoading
+      ? t("loading")
+      : searchTotal === undefined
+        ? undefined
+        : searchTotal === 1
+          ? t("activity_found", { count: searchTotal })
+          : t("activities_found", { count: searchTotal }),
   );
 
   onMount(() => {
@@ -127,6 +144,7 @@
 
   $effect(() => {
     const search = query.trim();
+    void searchRetries;
     const generation = ++searchGeneration;
     searchError = false;
     searchAppendedActivities = [];
@@ -174,7 +192,10 @@
           searchTotal = nextPage.total;
         })
         .catch(() => {
-          if (generation === searchGeneration) searchError = true;
+          if (generation !== searchGeneration) return;
+          searchError = true;
+          // The cards of the previous search.
+          searchPage = null;
         })
         .finally(() => {
           if (generation === searchGeneration) searchLoading = false;
@@ -217,9 +238,15 @@
     void refreshLiveActivities();
     // A feed from memory is shown at once, and is then brought up to date.
     let outdated = data.kept;
+    refreshError = false;
     const feedRefresh = coalesce(async () => {
-      await (outdated ? reloadFirstPage() : refreshRecent());
-      outdated = false;
+      if (!outdated) return refreshRecent();
+      try {
+        await reloadFirstPage();
+        outdated = refreshError = false;
+      } catch {
+        refreshError = true;
+      }
     }, FEED_REFRESH_INTERVAL_MS);
     if (outdated) feedRefresh.schedule();
     const liveRouteRefresh = coalesce(
@@ -262,10 +289,10 @@
         feed = updated;
         feedRefresh.schedule();
       },
-      () => {
+      (missedEvents) => {
         void refreshLiveActivities();
-        // Offline until now.
-        if (outdated) feedRefresh.schedule();
+        // Offline, or without a server, until now.
+        if (outdated || missedEvents) feedRefresh.schedule();
       },
       {
         onLiveStrength: ({ live }) => {
@@ -465,7 +492,8 @@
 
   type ActivityListSnapshot = {
     cards?: number;
-    feed?: Feed;
+    /** Not the activities: SvelteKit keeps every visit's snapshot for as long as the tab is open. */
+    place?: FeedPlace;
     query: string;
     scrollY: number;
   };
@@ -474,16 +502,21 @@
 
   export const snapshot: Snapshot<ActivityListSnapshot> = {
     // Leaving again before the scroll position is back must not lose it.
-    capture: () =>
-      restoring ?? {
+    capture: () => {
+      if (restoring) return restoring;
+      keepScrolledFeed(feed, data.user?.id);
+      return {
         cards: cardsToView(),
-        feed,
+        place: feedPlace(feed),
         query,
         scrollY: window.scrollY,
-      },
+      };
+    },
     restore: (value) => {
-      // A tab that was open during an update has a snapshot without it.
-      if (value.feed) feed = restoreFeed(feed, value.feed);
+      const loaded = scrolledFeed(data.user?.id);
+      // A feed that was not scrolled, or that is no longer there, starts with its first page.
+      if (value.place && loaded)
+        feed = restoreFeed(feed, feedDownTo(loaded, value.place));
       query = value.query;
       // The view needs its cards before it can scroll to them.
       undrawn = Math.max(
@@ -515,9 +548,18 @@
 <div class="mx-auto w-full max-w-3xl px-3 py-6 sm:px-4 md:px-8 md:py-10">
   {#if hasSearch}
     <PageHeader title={heading} description={resultSummary} />
+    {#if searchError}
+      <Banner class="mb-6" variant="error" title={t("error_generic")}>
+        {#snippet action()}
+          <Banner.Action variant="secondary" onclick={() => searchRetries++}
+            >{t("try_again")}</Banner.Action
+          >
+        {/snippet}
+      </Banner>
+    {/if}
   {/if}
 
-  {#if data.unavailable}
+  {#if data.unavailable || refreshError}
     <Banner
       class="notice mb-6"
       variant="alert"
@@ -531,7 +573,13 @@
     <section class="mb-6 grid gap-4" aria-label={t("live_activities")}>
       {#each liveActivities as activity (activity.id)}
         {#if activity.strength}
-          <LiveStrengthCard {activity} progress={activity.strength} {now} />
+          <LiveStrengthCard
+            {activity}
+            progress={activity.strength}
+            activityTypes={data.activityTypes}
+            unitSystem={data.unitSystem}
+            {now}
+          />
         {:else}
           {@const Icon = sportIcon(activity.sport)}
           {@const ageSeconds = activity.lastReceivedAt
@@ -546,7 +594,7 @@
               : null}
           <LayerCard
             as="article"
-            class="activity-card live-activity-card overflow-hidden ring-signal"
+            class="activity-card live-activity-card overflow-hidden"
           >
             <a
               class="activity-card-summary grid gap-4 px-4 pt-4 pb-5 sm:px-5"
@@ -557,26 +605,12 @@
                   class="relative grid size-10 shrink-0 place-items-center rounded-full bg-signal-soft text-signal-text"
                 >
                   <Icon size={20} strokeWidth={1.75} />
-                  <span
-                    class={[
-                      "absolute -top-0.5 -right-0.5 size-3 rounded-full ring-2 ring-kumo-base",
-                      activity.status === "paused"
-                        ? "bg-kumo-inactive"
-                        : "live-activity-dot bg-kumo-danger",
-                    ]}
-                    aria-label={t("live_recording")}
-                    role="img"
-                  ></span>
+                  <LiveDot paused={activity.status === "paused"} />
                 </span>
                 <div class="grid min-w-0 flex-1 gap-1.5">
                   <h3 class="flex items-center gap-2 text-lg font-semibold">
                     {activityTypeLabel(data.activityTypes, activity.sport)}
-                    <span
-                      class="grid h-5 place-items-center rounded-full bg-kumo-danger px-2 pb-0.5 text-xs leading-none font-semibold text-white"
-                      >{activity.status === "paused"
-                        ? t("paused")
-                        : t("live")}</span
-                    >
+                    <LivePill paused={activity.status === "paused"} />
                   </h3>
                   <p
                     class="flex flex-wrap gap-x-3 gap-y-0.5 text-base text-kumo-subtle"
@@ -658,7 +692,7 @@
         {/if}
       </div>
     {/if}
-  {:else if !data.unavailable && !searchLoading}
+  {:else if !data.unavailable && !searchLoading && !searchError}
     <LayerCard class="empty-state">
       <Empty
         size="lg"
@@ -674,17 +708,3 @@
     </LayerCard>
   {/if}
 </div>
-
-<style>
-  @media (prefers-reduced-motion: no-preference) {
-    .live-activity-dot {
-      animation: live-dot-fade 4s ease-in-out infinite;
-    }
-  }
-
-  @keyframes live-dot-fade {
-    50% {
-      opacity: 0.3;
-    }
-  }
-</style>

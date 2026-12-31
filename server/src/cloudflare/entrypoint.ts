@@ -37,6 +37,7 @@ import {
   isDemoLiveActivityRequest,
   isDemoLiveTrackerIngestionRequest,
 } from 'src/demo/live-entrypoint';
+import { syncDemoLiveWorkout } from 'src/demo/live-workout';
 import { PingResponseSchema } from 'src/dtos/ping.dto';
 import { runEffect, scopedResource, withResource } from 'src/effect';
 import { QueueName } from 'src/enum';
@@ -109,10 +110,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
       keys: scoped((current) => current.apiKeyService),
       rateLimiting: scoped((current) => current.rateLimitingRepository),
       audience: apiResource,
-      clientAddress: (context) => {
-        const { config } = requestScope.current().composition;
-        return requestClientId(context, config.trustProxyHeaders, config.webProxySecret);
-      },
+      clientAddress: (context) => requestClientId(context, requestScope.current().composition.config),
     },
   );
   requestApp.openapi(pingRoute, (context) => context.json({ status: 'pong' }, 200));
@@ -270,8 +268,13 @@ export default {
       const ingestion = withResource(
         () => compose(env),
         async (composition) => {
-          const demoUser = await getDemoUser(composition.database);
-          return ingestDemoLiveTrackerPoint(request, composition, demoUser);
+          try {
+            const demoUser = await getDemoUser(composition.database);
+            return await ingestDemoLiveTrackerPoint(request, composition, demoUser);
+          } finally {
+            // The tracker's ticks move the live strength workout on too.
+            await syncDemoLiveWorkout(composition);
+          }
         },
       ).catch((error: unknown) => {
         console.error('Demo live tracker API ingestion failed', {
@@ -314,6 +317,7 @@ export default {
             storage,
             publicUrl,
             trustProxyHeaders: composition.config.trustProxyHeaders,
+            runsOnCloudflare: composition.config.runsOnCloudflare,
             webProxySecret: composition.config.webProxySecret,
             mutationsEnabled,
             demoMode,
@@ -484,6 +488,7 @@ const isDemoCacheable = (request: Request, response: Response): boolean => {
     response.ok &&
     !path.includes('/events') &&
     !path.includes('/live-activities') &&
+    !/\/strength\/workouts\/[^/]+\/live$/.test(path) &&
     !path.endsWith('/auth/activity-events-ticket') &&
     !path.includes('/_internal/')
   );

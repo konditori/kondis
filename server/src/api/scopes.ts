@@ -33,11 +33,13 @@ export const ROUTE_SCOPES: Readonly<Record<string, readonly Scope[]>> = {
   'GET /activities/best-efforts/{sport}/{type}': ['records:read'],
   'GET /activities/{id}/matched-routes': ['records:read', 'location:read'],
   'GET /activities/{id}/images': ['photos:read'],
+  // The original variant also needs `location:read`, which the route itself checks.
   'GET /activity-images/{imageId}/{variant}': ['photos:read'],
   'POST /activities/{id}/images': ['photos:write'],
   'PATCH /activities/{activityId}/images/{imageId}': ['photos:write'],
   'DELETE /activities/{activityId}/images/{imageId}': ['photos:write'],
   // Videos are kept with an activity's photos, so the photo scopes cover them.
+  'GET /activities/{id}/videos': ['photos:read'],
   'GET /activities/{activityId}/videos/{videoId}': ['photos:read'],
   'POST /activities/{id}/videos': ['photos:write'],
   'PUT /activities/{activityId}/videos/{videoId}/upload': ['photos:write'],

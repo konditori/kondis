@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { invalidate } from "$app/navigation";
+  import { ACCOUNT_DEPENDENCY, checkAccount } from "#lib/account.ts";
   import { fetchResponse, runRequest } from "#lib/effect.ts";
 
   import {
@@ -18,7 +20,7 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Radio } from "kumo-svelte/components/radio";
   import PageHeader from "#lib/components/PageHeader.svelte";
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import type { UnitSystem } from "#lib/units.ts";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import DataExports from "#lib/components/DataExports.svelte";
@@ -49,13 +51,11 @@
     },
   ];
   let selected = $state<UnitSystem>(untrack(() => data.unitSystem));
-  let avatarUrl = $state<string | null>(
-    untrack(
-      () =>
-        (data.user as { avatarUrl?: string | null } | undefined)?.avatarUrl ??
-        null,
-    ),
-  );
+  const avatarUrl = $derived(data.user?.avatarUrl ?? null);
+  /** How long to wait before each time the page asks whether a new picture is stored. */
+  const AVATAR_WAITS_MS = [0, 500, 500, 1_000, 2_000, 4_000, 8_000];
+  let left = false;
+  onDestroy(() => (left = true));
   let avatarBusy = $state(false);
   let avatarError = $state("");
   let firstName = $state(untrack(() => data.user?.firstName ?? ""));
@@ -86,7 +86,7 @@
       lastName = saved.lastName;
       window.location.reload();
     } catch {
-      nameError = "Could not save your name.";
+      nameError = t("could_not_save_name");
     } finally {
       nameBusy = false;
     }
@@ -109,9 +109,19 @@
       );
       if (!response.ok) throw new Error();
       const result = (await response.json()) as { avatarUrl: string };
-      avatarUrl = `${result.avatarUrl}?v=${Date.now()}`;
+      // The server may still have to scale it. The account gets this address once it has.
+      for (const wait of AVATAR_WAITS_MS) {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        // The next page asks for the account by itself.
+        if (left || !data.user) return;
+        if ((await checkAccount(data.user)) === "changed" && !left)
+          await invalidate(ACCOUNT_DEPENDENCY);
+        if (avatarUrl === result.avatarUrl) return;
+      }
+      // Either it could not be read, or the server is busy and the picture shows later.
+      avatarError = t("processing_taking_long");
     } catch {
-      avatarError = "Could not save that profile picture.";
+      avatarError = t("could_not_save_profile_picture");
     } finally {
       avatarBusy = false;
       input.value = "";
@@ -128,9 +138,9 @@
         }),
       );
       if (!response.ok) throw new Error();
-      avatarUrl = null;
+      await invalidate(ACCOUNT_DEPENDENCY);
     } catch {
-      avatarError = "Could not remove the profile picture.";
+      avatarError = t("could_not_remove_profile_picture");
     } finally {
       avatarBusy = false;
     }

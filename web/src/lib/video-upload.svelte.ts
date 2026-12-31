@@ -152,12 +152,17 @@ class VideoUploads {
     return this.items.filter((item) => item.activityId === activityId);
   }
 
-  /** Checks a picked video against the server's limit, then sends it. Returns an error to show, if any. */
+  /** Checks a picked video against what the server takes, then sends it. Returns an error to show, if any. */
   add(
     activityId: string,
     file: File,
-    limits: { maxBytes: number },
+    limits: Pick<VideoCapability, "maxBytes" | "extensions">,
   ): string | null {
+    const name = file.name.toLowerCase();
+    if (!limits.extensions.some((extension) => name.endsWith(extension)))
+      return t("video_format_not_supported", {
+        formats: limits.extensions.join(", "),
+      });
     if (file.size > limits.maxBytes)
       return t("video_too_large", { size: formatBytes(limits.maxBytes) });
     const item: PendingVideo = {
@@ -175,6 +180,32 @@ class VideoUploads {
     this.guardUnload();
     void this.upload(item.key, file, limits.maxBytes);
     return null;
+  }
+
+  /**
+   * Shows the athlete's videos that the server has not finished, also those added before the page was reloaded or on
+   * another device, and follows them. The ones this browser already shows are left as they are.
+   */
+  async resume(activityId: string) {
+    const unfinished = await json<
+      (ActivityVideoUpload & { filename: string })[]
+    >(videosPath(activityId)).catch(() => []);
+    for (const { filename, ...state } of unfinished) {
+      const { id } = state.video;
+      if (this.items.some((item) => item.id === id)) continue;
+      this.items.push({
+        key: id,
+        activityId,
+        id,
+        name: filename,
+        size: state.upload.size,
+        sent: state.upload.received,
+        phase: "processing",
+        progress: null,
+        error: "",
+      });
+      this.follow(id, state);
+    }
   }
 
   /** Stops an upload, or removes a failed video, and drops whatever the server holds of it. */

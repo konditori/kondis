@@ -15,9 +15,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -110,12 +112,20 @@ class StrengthViewModel
         events: ActivityEventClient,
     ) : ViewModel(),
         StrengthActions {
+        /** Whose workout and lists [snapshot] holds. */
+        private var shownAccount: String? = null
+
         val snapshot =
             settings.settings
                 .map { it.accountKey }
                 .distinctUntilChanged()
-                .flatMapLatest { key -> key?.let(repository::observe) ?: flowOf(StrengthSnapshot()) }
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StrengthSnapshot())
+                .flatMapLatest { key ->
+                    (key?.let(repository::observe) ?: flowOf(StrengthSnapshot())).onStart {
+                        // Another account must not see the last one's while its own is read.
+                        if (key != shownAccount) emit(StrengthSnapshot())
+                        shownAccount = key
+                    }
+                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StrengthSnapshot())
         private val _busy = MutableStateFlow(false)
         val busy = _busy.asStateFlow()
 
@@ -130,18 +140,80 @@ class StrengthViewModel
         /** The position request running, so a second call while one waits for a fix does not start another. */
         private var locating: Job? = null
 
+        /** The account signed in, once known, and the load of its exercises, routines and past workouts. */
+        private var account: String? = null
+        private var catalogLoad: Job? = null
+
+        /** Whether the last load of the catalog went well. */
+        private var catalogLoaded = false
+
+        /** Whether the strength screen shows. */
+        private var visible = false
+
         init {
-            viewModelScope.launch { recover("refresh the exercise catalog") { repository.refreshCatalog() } }
+            viewModelScope.launch {
+                settings.settings
+                    .map { settings -> settings.accountKey.takeIf { settings.accessToken != null } }
+                    .distinctUntilChanged()
+                    .collect { key ->
+                        catalogLoad?.cancel()
+                        catalogLoad = null
+                        catalogLoaded = false
+                        account = key
+                        refreshCatalog()
+                    }
+            }
             viewModelScope.launch { recover("refresh the active workout") { repository.refreshActive() } }
             viewModelScope.launch {
                 events.observeStrength().collect { event ->
                     if (event.type == "connected") {
+                        refreshCatalogUnless { catalogLoaded }
                         recover("refresh the active workout") { repository.refreshActive() }
                     } else if (event.type == "strength-workout.updated") {
                         recover("refresh the active workout") { repository.refreshActive(event) }
+                        // One finished here is among the past workouts already, and a hidden screen loads them later.
+                        if (event.status == "finished" && visible) {
+                            refreshCatalogUnless { !visible || isPast(event.activityId) }
+                        }
                     }
                 }
             }
+        }
+
+        /**
+         * Whether the strength screen shows. Each visit loads the exercises, routines and past workouts again, since
+         * they change on other devices without an event; those of the last time stay until then.
+         */
+        fun setVisible(visible: Boolean) {
+            this.visible = visible
+            if (visible) refreshCatalog()
+        }
+
+        /** Loads the catalog, unless that is under way. Before the account is known there is nothing to load. */
+        private fun refreshCatalog() {
+            if (account == null || catalogLoad?.isActive == true) return
+            catalogLoad =
+                viewModelScope.launch {
+                    catalogLoaded = false
+                    recover("refresh the exercise catalog") {
+                        repository.refreshCatalog()
+                        catalogLoaded = true
+                    }
+                }
+        }
+
+        /** Loads the catalog, unless it is [current] once the load under way has ended. */
+        private fun refreshCatalogUnless(current: suspend () -> Boolean) {
+            viewModelScope.launch {
+                catalogLoad?.join()
+                if (!current()) refreshCatalog()
+            }
+        }
+
+        /** Whether the workout [id] is among the past ones here. */
+        private suspend fun isPast(id: String): Boolean {
+            val snapshot = repository.observe(account ?: return false).first()
+            return snapshot.catalog.history.any { it.id == id }
         }
 
         fun start(
@@ -297,6 +369,7 @@ class StrengthViewModel
             viewModelScope.launch {
                 try {
                     repository.saveGyms(gyms)
+                    _error.value = null
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -318,18 +391,24 @@ class StrengthViewModel
                 repository.edit(workout.id, completeOpenSetOps(workout.blocks, now))
             }
             val result =
-                repository.finish(
-                    workout.id,
-                    FinishStrength(
-                        endedAt = now.toString(),
-                        name = name,
-                        notes = notes.ifBlank { null },
-                        feeling = checkIn.feeling,
-                        sleep = checkIn.sleep,
-                        calories = checkIn.calories,
-                        stress = checkIn.stress,
-                    ),
-                )
+                try {
+                    repository.finish(
+                        workout.id,
+                        FinishStrength(
+                            endedAt = now.toString(),
+                            name = name,
+                            notes = notes.ifBlank { null },
+                            feeling = checkIn.feeling,
+                            sleep = checkIn.sleep,
+                            calories = checkIn.calories,
+                            stress = checkIn.stress,
+                        ),
+                    )
+                } catch (error: Exception) {
+                    // The workout goes on, so the sets checked off for the finish are open again.
+                    if (complete) repository.edit(workout.id, reopenSetOps(workout.blocks))
+                    throw error
+                }
             result.workout.activityId?.let(onSaved)
         }
 

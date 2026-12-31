@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
 import type { JobRepository } from 'src/contracts/job.repository';
@@ -45,6 +45,7 @@ describe('ActivityService', () => {
   const setMetrics = vi.fn<(id: string, metrics: unknown, executor?: unknown) => Promise<boolean>>();
   const recomputeBestEfforts = vi.fn<(id: string) => Promise<'missing' | 'pending' | { userId: string }>>();
   const lockRouteMatches = vi.fn(async () => {});
+  const removeRouteMatches = vi.fn(async () => {});
   const completeItem = vi.fn(async () => {});
   const recomputeRouteMatches = vi.fn<(ids: readonly string[], transaction?: unknown) => Promise<string[]>>();
   const refreshBestEffortRankings = vi.fn(async () => {});
@@ -83,6 +84,7 @@ describe('ActivityService', () => {
     setMetrics,
     recomputeBestEfforts,
     lockRouteMatches,
+    removeRouteMatches,
     recomputeRouteMatches,
     refreshBestEffortRankings,
     getStreams,
@@ -544,8 +546,8 @@ describe('ActivityService', () => {
       expect(queueAll).toHaveBeenCalledTimes(2);
     });
 
-    // Backfill jobs must not starve an upload someone is actively waiting on.
-    it('tags every queued job as backfill and propagates force', async () => {
+    // getJobOptions puts a forced parse behind the uploads that people wait for.
+    it('passes force on to every queued job', async () => {
       getIdsToParse.mockResolvedValueOnce(['a']).mockResolvedValueOnce([]);
 
       await makeService().handleActivityParseQueueAll({ force: true });
@@ -825,6 +827,95 @@ describe('ActivityService', () => {
       );
     });
 
+    describe('of activities people just sent, while an import goes on', () => {
+      const now = 1_800_000_000_000;
+      const sent = { id: ACTIVITY_ID, userId: OTHER_USER_ID, added: true, prompt: true };
+      const imported = {
+        batch: { activityIds: ['imported'], userIds: [USER_ID], since: now - 30_000, onlyAdded: true },
+      };
+      const sentBatch = (since: number, activityIds = [ACTIVITY_ID], userId = OTHER_USER_ID) => ({
+        batch: { activityIds, userIds: [userId], since, onlyAdded: true, prompt: true },
+      });
+      const later = { transaction: 'trx', delaySeconds: 3 };
+
+      beforeEach(() => {
+        vi.spyOn(Date, 'now').mockReturnValue(now);
+        countUnfinished.mockResolvedValue(1);
+      });
+
+      afterEach(() => vi.mocked(Date.now).mockRestore());
+
+      it.each([
+        ['the sent one', sent, imported],
+        ['the import', imported, sent],
+      ])('collects them apart from the import when %s runs first', async (_which, first, second) => {
+        takeQueued.mockResolvedValue([second]);
+
+        await expect(makeService().handleActivityBestEffortRank(first)).resolves.toBe(JobStatus.Skipped);
+        expect(refreshBestEffortRankings).not.toHaveBeenCalled();
+        expect(queue.mock.calls).toEqual([
+          [{ name: JobName.ActivityBestEffortRank, data: imported }, later],
+          [{ name: JobName.ActivityBestEffortRank, data: sentBatch(now) }, later],
+        ]);
+      });
+
+      it.each([
+        ['them', sentBatch(now - 3000), imported],
+        ['the import', imported, sentBatch(now - 3000)],
+      ])('ranks them after three seconds and leaves the import waiting, asked by %s', async (_which, first, second) => {
+        takeQueued.mockResolvedValue([second]);
+
+        await expect(makeService().handleActivityBestEffortRank(first)).resolves.toBe(JobStatus.Success);
+        expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith([OTHER_USER_ID], 'trx', [ACTIVITY_ID]);
+        expect(queue).toHaveBeenCalledExactlyOnceWith({ name: JobName.ActivityBestEffortRank, data: imported }, later);
+      });
+
+      it('ranks once for all that came in those seconds, also those of the importer', async () => {
+        const own = { id: 'own', userId: USER_ID, added: true, prompt: true };
+        takeQueued.mockResolvedValue([imported, { ...sent, id: 'second' }, own]);
+
+        await expect(makeService().handleActivityBestEffortRank(sentBatch(now - 3000))).resolves.toBe(
+          JobStatus.Success,
+        );
+        expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith([OTHER_USER_ID, USER_ID], 'trx', [
+          ACTIVITY_ID,
+          'second',
+          'own',
+        ]);
+      });
+
+      it('lets many sent in a row wait for each other without an import', async () => {
+        takeQueued.mockResolvedValue([{ ...sent, id: 'second' }]);
+
+        await expect(makeService().handleActivityBestEffortRank(sentBatch(now - 59_000))).resolves.toBe(
+          JobStatus.Skipped,
+        );
+        expect(refreshBestEffortRankings).not.toHaveBeenCalled();
+        expect(queue).toHaveBeenCalledExactlyOnceWith(
+          { name: JobName.ActivityBestEffortRank, data: sentBatch(now - 59_000, [ACTIVITY_ID, 'second']) },
+          later,
+        );
+      });
+
+      it('lets a request of an older version, which does not say who sent it, wait like an import', async () => {
+        await expect(
+          makeService().handleActivityBestEffortRank({ id: ACTIVITY_ID, userId: OTHER_USER_ID, added: true }),
+        ).resolves.toBe(JobStatus.Skipped);
+        expect(refreshBestEffortRankings).not.toHaveBeenCalled();
+      });
+
+      it('ranks everything together once the import has waited a minute', async () => {
+        takeQueued.mockResolvedValue([{ batch: { ...imported.batch, since: now - 60_000 } }]);
+
+        await expect(makeService().handleActivityBestEffortRank(sent)).resolves.toBe(JobStatus.Success);
+        expect(refreshBestEffortRankings).toHaveBeenCalledExactlyOnceWith([OTHER_USER_ID, USER_ID], 'trx', [
+          ACTIVITY_ID,
+          'imported',
+        ]);
+        expect(queue).not.toHaveBeenCalled();
+      });
+    });
+
     it('ranks at once where a delayed job would only start at the next sweep', async () => {
       countUnfinished.mockResolvedValue(1);
       startsDelayedJobsOnTime.mockReturnValue(false);
@@ -899,6 +990,16 @@ describe('ActivityService', () => {
         { name: JobName.FileDelete, data: { paths: ['ab/cd/abcd.fit'] } },
         { transaction: 'trx' },
       );
+    });
+
+    it('removes the route matches before the delete that cascades to them', async () => {
+      getActivityById.mockResolvedValue({ id: 'activity-1', upload_id: UPLOAD_ID });
+      getUploadById.mockResolvedValue(anUpload());
+
+      await expect(makeService().handleActivityDelete({ id: 'activity-1' })).resolves.toBe(JobStatus.Success);
+
+      expect(removeRouteMatches).toHaveBeenCalledWith('activity-1', 'trx');
+      expect(removeRouteMatches).toHaveBeenCalledBefore(deleteUpload);
     });
 
     it('still deletes the rows when the upload row is already gone', async () => {

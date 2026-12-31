@@ -1,8 +1,10 @@
 package app.kondis.ui.detail
 
 import android.graphics.Bitmap
+import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -55,53 +58,80 @@ import app.kondis.model.UnitSystem
 import app.kondis.model.displayName
 import app.kondis.model.formatDateTime
 import app.kondis.model.formatDistance
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.LoadImage
+import app.kondis.ui.components.LoadMoreNearEnd
 import app.kondis.ui.components.StaticRoutePreview
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
+import app.kondis.ui.theme.Kondis
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 
 @Composable
 fun ActivityDiscussionRoute(
     id: String,
+    units: UnitSystem,
     onBack: () -> Unit,
     viewModel: ActivityDetailViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(id) { viewModel.load(id) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     ActivityDiscussionScreen(
-        activity = state.activity,
-        comments = state.comments,
-        loading = state.loading || state.commentsLoading,
-        commenting = state.commenting,
+        state = state,
+        units = units,
         onBack = onBack,
         onRefresh = viewModel::refreshDiscussion,
+        onLoadMore = viewModel::loadMoreComments,
         onComment = viewModel::addComment,
         onLoadImage = viewModel::loadImage,
     )
 }
 
 @Composable
-private fun ActivityDiscussionScreen(
-    activity: ActivityDetail?,
-    comments: List<Comment>,
-    loading: Boolean,
-    commenting: Boolean,
+internal fun ActivityDiscussionScreen(
+    state: DetailUiState,
+    units: UnitSystem,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onComment: (String) -> Unit,
     onLoadImage: LoadImage,
 ) {
+    val activity = state.activity
+    val comments = state.comments
+    val loading = state.loading || state.commentsLoading
     var draft by remember(activity?.id) { mutableStateOf("") }
-    var commentCountBeforeSubmission by remember(activity?.id) { mutableStateOf<Int?>(null) }
+    var sent by remember(activity?.id) { mutableStateOf("") }
+    var scrolledTo by remember { mutableStateOf(state.postedCommentId) }
     val commentListState = rememberLazyListState()
     val pullToRefreshState = rememberPullToRefreshState()
 
-    LaunchedEffect(comments.size, commentCountBeforeSubmission) {
-        val previousCommentCount = commentCountBeforeSubmission ?: return@LaunchedEffect
-        if (comments.size > previousCommentCount) {
-            commentListState.animateScrollToItem(comments.size + 1)
-            commentCountBeforeSubmission = null
-        }
+    // Those before it may have to load first.
+    val posted = state.postedCommentId
+    val postedShows = remember(comments, posted) { comments.any { it.id == posted } }
+    LaunchedEffect(posted, postedShows) {
+        if (!postedShows || posted == scrolledTo) return@LaunchedEffect
+        scrolledTo = posted
+        commentListState.animateScrollToItem(comments.indexOfFirst { it.id == posted } + ROWS_ABOVE_COMMENTS)
+    }
+    LoadMoreNearEnd(
+        commentListState,
+        shown = comments.size,
+        nextCursor =
+            state.commentsCursor.takeUnless {
+                state.commentsLoading || state.loadingMoreComments || state.moreCommentsFailed
+            },
+        onLoadMore = onLoadMore,
+    )
+
+    // Only once the comment is on the server, and without what was typed since.
+    LaunchedEffect(state.commentsPosted) {
+        draft = draft.removePrefix(sent)
+        sent = ""
     }
 
     Surface(modifier = Modifier.fillMaxSize().imePadding(), color = MaterialTheme.colorScheme.surface) {
@@ -129,18 +159,14 @@ private fun ActivityDiscussionScreen(
                 modifier = Modifier.weight(1f),
             ) {
                 LazyColumn(modifier = Modifier.fillMaxSize(), state = commentListState) {
-                    item { DiscussionActivityHeader(activity) }
+                    item { DiscussionActivityHeader(activity, units) }
                     item { HorizontalDivider() }
                     if (loading && comments.isEmpty()) {
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                            }
-                        }
+                        item { CommentsLoading() }
                     } else if (comments.isEmpty()) {
                         item {
                             Text(
-                                "No comments yet",
+                                tr("no_comments_yet"),
                                 modifier = Modifier.padding(20.dp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -149,10 +175,26 @@ private fun ActivityDiscussionScreen(
                         items(comments.size, key = { comments[it].id }) { index ->
                             DiscussionComment(comments[index], onLoadImage)
                         }
+                        if (state.loadingMoreComments) item(key = "more") { CommentsLoading() }
+                        if (state.moreCommentsFailed) {
+                            item(key = "more-failed") {
+                                Text(
+                                    tr("could_not_load_more"),
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable(role = Role.Button, onClick = onLoadMore)
+                                            .padding(horizontal = 16.dp, vertical = 20.dp),
+                                    color = Kondis.colors.danger,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
                     }
                 }
             }
             HorizontalDivider()
+            state.commentError?.let { ActionErrorText(it, Modifier.padding(start = 16.dp, top = 10.dp, end = 16.dp)) }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -167,11 +209,10 @@ private fun ActivityDiscussionScreen(
                 Spacer(Modifier.width(8.dp))
                 IconButton(
                     onClick = {
-                        commentCountBeforeSubmission = comments.size
+                        sent = draft
                         onComment(draft)
-                        draft = ""
                     },
-                    enabled = draft.isNotBlank() && !commenting,
+                    enabled = draft.isNotBlank() && !state.commenting,
                 ) {
                     Icon(
                         Icons.AutoMirrored.Rounded.Send,
@@ -185,7 +226,17 @@ private fun ActivityDiscussionScreen(
 }
 
 @Composable
-private fun DiscussionActivityHeader(activity: ActivityDetail) {
+private fun CommentsLoading() {
+    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+    }
+}
+
+@Composable
+private fun DiscussionActivityHeader(
+    activity: ActivityDetail,
+    units: UnitSystem,
+) {
     Column(Modifier.fillMaxWidth()) {
         activity.track?.takeIf { it.coordinates.size > 1 }?.let { track ->
             StaticRoutePreview(track = track, modifier = Modifier.fillMaxWidth().height(120.dp))
@@ -211,7 +262,7 @@ private fun DiscussionActivityHeader(activity: ActivityDetail) {
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    formatDistance(activity.metrics?.distance, UnitSystem.Metric),
+                    formatDistance(activity.metrics?.distance, units),
                     modifier = Modifier.padding(start = 5.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -284,46 +335,35 @@ private fun Avatar(
     }
 }
 
-private fun relativeDiscussionTimestamp(instant: String): String =
-    runCatching {
-        val timestamp = java.time.Instant.parse(instant)
-        val minutesAgo =
-            java.time.Duration
-                .between(timestamp, java.time.Instant.now())
-                .toMinutes()
-                .coerceAtLeast(0)
-        when {
-            minutesAgo < 1 -> {
-                "Just now"
-            }
+/** The activity and the line below it. */
+private const val ROWS_ABOVE_COMMENTS = 2
 
-            minutesAgo < 60 -> {
-                "$minutesAgo min ago"
-            }
-
-            minutesAgo < 24 * 60 -> {
-                val hoursAgo = minutesAgo / 60
-                "$hoursAgo ${if (hoursAgo == 1L) "hour" else "hours"} ago"
-            }
-
-            minutesAgo < 7 * 24 * 60 -> {
-                val daysAgo = minutesAgo / (24 * 60)
-                "$daysAgo ${if (daysAgo == 1L) "day" else "days"} ago"
-            }
-
-            else -> {
-                formatDateTime(timestamp.toString())
-            }
+/** How long ago a comment was written, such as "5 minutes ago", or when, once that is over a week. */
+@Composable
+private fun relativeDiscussionTimestamp(instant: String): String {
+    val written = runCatching { Instant.parse(instant) }.getOrNull() ?: return instant
+    val now = Instant.now()
+    return when {
+        written.isAfter(now.minus(1, ChronoUnit.MINUTES)) -> {
+            tr("just_now")
         }
-    }.getOrElse { formatDateTime(instant) }
+
+        written.isAfter(now.minus(7, ChronoUnit.DAYS)) -> {
+            DateUtils
+                .getRelativeTimeSpanString(written.toEpochMilli(), now.toEpochMilli(), DateUtils.MINUTE_IN_MILLIS)
+                .toString()
+        }
+
+        else -> {
+            formatDateTime(instant)
+        }
+    }
+}
 
 private fun discussionActivityDate(instant: String): String =
     runCatching {
-        java.time.format.DateTimeFormatter
-            .ofPattern("M/d/yy", java.util.Locale.US)
-            .format(
-                java.time.Instant
-                    .parse(instant)
-                    .atZone(java.time.ZoneId.systemDefault()),
-            )
-    }.getOrElse { formatDateTime(instant) }
+        DateTimeFormatter
+            .ofLocalizedDate(FormatStyle.SHORT)
+            .withZone(ZoneId.systemDefault())
+            .format(Instant.parse(instant))
+    }.getOrDefault(instant)

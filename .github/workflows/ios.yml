@@ -247,7 +247,7 @@ jobs:
           BODY="$MARKER
           ### iOS simulator app
 
-          [Download kondis-ios-simulator-pr-$PR_NUMBER]($APP_URL) (built from ${HEAD_SHA::7}, kept for 14 days). Unzip it and drag \`Kondis PR $PR_NUMBER.app\` onto a booted iOS simulator, or run \`xcrun simctl install booted <path>\`. Downloading it needs a GitHub sign-in.
+          [Download kondis-ios-simulator-pr-$PR_NUMBER]($APP_URL) (built from ${HEAD_SHA::7}, kept for 14 days). Unzip it and drag \`Kondis.app\` onto a booted iOS simulator, or run \`xcrun simctl install booted <path>\`. Downloading it needs a GitHub sign-in.
 
           It installs as **Kondis PR $PR_NUMBER** (\`org.kondis.app.pr$PR_NUMBER\`), next to Kondis Dev."
           COMMENT_ID=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \

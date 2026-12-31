@@ -1,91 +1,29 @@
-import type { ExerciseListDtoOutput } from '@kondis/sdk';
 import type { APIResponse, Page, Route } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
-
-const origin = 'http://127.0.0.1:2396';
-const headers = { origin };
+import { expect, follow, headers, json, origin, register, signIn, test } from '../../browser/fixtures';
+import { logSquats, squatId } from '../../browser/strength';
 
 const ok = async (request: Promise<APIResponse>) => {
   const response = await request;
   return response.ok();
 };
 
-const json = async (request: Promise<APIResponse>): Promise<unknown> => {
-  const response = await request;
-  return response.json();
+const discardActive = async (page: Page) => {
+  const { active } = (await json(page.request.get('/api/v1/strength/workouts/active'))) as {
+    active?: { workout: { id: string } };
+  };
+  if (active) {
+    await page.request.delete(`/api/v1/strength/workouts/${active.workout.id}`, { headers });
+  }
 };
 
-test('logs a workout, shows live progress to a follower, and publishes completed sets', async ({
-  browser,
-  page,
-}, info) => {
-  const api = page.request;
-  const owner = (await json(api.get('/api/v1/auth/me'))) as { id: string };
-  const credentials = { email: `strength-${crypto.randomUUID()}@example.com`, password: 'strength-test-password' };
-  const registered = await api.post('/api/v1/auth/register', {
-    headers,
-    data: { ...credentials, firstName: 'Test', lastName: 'Follower' },
-  });
-  expect(registered.status()).toBe(201);
+test('logs a workout, shows live progress to a follower, and publishes completed sets', async ({ browser, page }) => {
+  const owner = (await json(page.request.get('/api/v1/auth/me'))) as { id: string };
   const follower = await browser.newPage({ baseURL: origin });
   try {
-    await follower.goto('/login');
-    await follower.locator('input[name=email]').fill(credentials.email);
-    await follower.locator('input[name=password]').fill(credentials.password);
-    await follower.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await expect(follower).toHaveURL(`${origin}/`);
-    expect(await ok(follower.request.post(`/api/v1/people/${owner.id}/follow-request`, { headers }))).toBe(true);
-    const request = (await json(api.get('/api/v1/follow-requests?direction=incoming'))) as { id: string }[];
-    expect(await ok(api.post(`/api/v1/follow-requests/${request[0]!.id}/accept`, { headers }))).toBe(true);
-
-    const exercises = (await json(api.get('/api/v1/strength/exercises?q=Squat'))) as ExerciseListDtoOutput;
-    const squat = exercises.find(({ name }) => name === 'Squat')!;
-    const baseline = crypto.randomUUID();
-    const block = crypto.randomUUID();
-    const startedAt = new Date(Date.now() - 3_600_000).toISOString();
-    const checkedAt = new Date(Date.now() - 3_500_000).toISOString();
-    expect(
-      await ok(
-        api.post('/api/v1/strength/workouts', {
-          headers,
-          data: { id: baseline, name: 'Baseline lift', startedAt },
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      await ok(
-        api.post(`/api/v1/strength/workouts/${baseline}/ops`, {
-          headers,
-          data: {
-            ops: [
-              {
-                type: 'block.upsert',
-                opId: crypto.randomUUID(),
-                at: startedAt,
-                id: block,
-                exerciseId: squat.id,
-                position: 1,
-              },
-              {
-                type: 'set.upsert',
-                opId: crypto.randomUUID(),
-                at: checkedAt,
-                id: crypto.randomUUID(),
-                blockId: block,
-                position: 1,
-                kind: 'working',
-                weightKg: 80,
-                reps: 5,
-                completedAt: checkedAt,
-              },
-            ],
-          },
-        }),
-      ),
-    ).toBe(true);
-    expect(
-      await ok(api.post(`/api/v1/strength/workouts/${baseline}/finish`, { headers, data: { endedAt: checkedAt } })),
-    ).toBe(true);
+    await signIn(follower.context(), await register(follower.request, 'Test', 'Follower'));
+    await follower.goto('/');
+    await follow(follower, page, owner.id);
+    await logSquats(page, { name: 'Baseline lift', startedAt: Date.now() - 60 * 60_000, weightKg: 80, sets: 1 });
 
     await page.goto('/');
     await page.getByRole('button', { name: 'Record', exact: true }).click();
@@ -99,27 +37,33 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await squats.getByRole('textbox', { name: 'Weight' }).fill('142.5');
     await squats.getByRole('textbox', { name: 'Weight' }).press('Tab');
     await squats.getByRole('button', { name: 'Plates', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Plate calculator' })).toBeVisible();
-    await page.screenshot({ path: info.outputPath('strength-plates.png') });
-    await page.getByRole('dialog', { name: 'Plate calculator' }).getByRole('button', { name: 'Close' }).click();
+    const plates = page.getByRole('dialog', { name: 'Plate calculator' });
+    await expect(plates).toBeVisible();
+    // The server takes 0 to 2000 kg.
+    for (const weight of ['14250', '-5']) {
+      await plates.getByRole('textbox', { name: 'Weight' }).fill(weight);
+      await expect(plates.getByRole('button', { name: 'Update set' })).toBeDisabled();
+    }
+    await plates.getByRole('textbox', { name: 'Weight' }).fill('142.5');
+    await expect(plates.getByRole('button', { name: 'Update set' })).toBeEnabled();
+    await plates.getByRole('button', { name: 'Close' }).click();
 
     // Like StrengthLog, a set that would beat the bests shows PR before it is done, and keeps it after.
     // A second set with the same weight and reps would not beat the first, so it gets none.
     await squats.getByRole('button', { name: 'Set', exact: true }).click();
     await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveCount(2);
     await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
-    await squats.screenshot({ path: info.outputPath('strength-pending-record.png') });
-    await squats.getByRole('button', { name: 'Mark set done', exact: true }).first().click();
+    await squats.getByRole('button', { name: 'Set 1, Personal record, Mark set done', exact: true }).click();
     await expect(squats.getByText('PR', { exact: true })).toHaveCount(1);
     // Like StrengthLog, each Warm-up tap adds one empty warm-up set.
     await squats.getByRole('button', { name: 'Warm-up', exact: true }).click();
     await expect(squats.getByRole('textbox', { name: 'Weight' })).toHaveCount(3);
-    await page.screenshot({ path: info.outputPath('strength-workout.png') });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: info.outputPath('strength-workout-phone.png') });
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await expect(follower.getByText('142.5 kg × 5', { exact: true })).toBeVisible();
-    await follower.getByText('142.5 kg × 5', { exact: true }).click();
+    const live = follower.locator('.live-strength-card');
+    await expect(live.getByText('Live', { exact: true })).toBeVisible();
+    await expect(live.locator('.stat-volume')).toContainText('712.5');
+    // The set just done, written on the bar it was lifted with.
+    await expect(live.getByText('142.5 kg × 5', { exact: true })).toBeVisible();
+    await live.getByRole('link', { name: 'Heaviest Squat yet: 142.5 kg × 5' }).click();
     await expect(follower).toHaveURL(/\/train\/live\//);
 
     await page.getByRole('button', { name: 'Finish workout', exact: true }).click();
@@ -128,35 +72,20 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await page.getByRole('button', { name: 'Remove open sets and save' }).click();
     await expect(page).toHaveURL(/\/activities\//);
     await expect(page.getByRole('heading', { name: 'Squat check-in' })).toBeVisible();
-    await page.screenshot({ path: info.outputPath('strength-finished.png') });
     await expect(follower.getByRole('link', { name: 'View finished workout' })).toBeVisible();
     await follower.goto('/');
     await expect(follower.getByRole('link', { name: 'Squat check-in' })).toBeVisible();
 
-    await page.goto(`/train/exercises/${squat.id}`);
+    await page.goto(`/train/exercises/${await squatId(page)}`);
     await expect(page.getByRole('heading', { name: 'Squat', level: 1 })).toBeVisible();
-    await page.screenshot({ path: info.outputPath('strength-exercise.png'), fullPage: true });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: info.outputPath('strength-exercise-phone.png'), fullPage: true });
   } finally {
-    const current = (await json(api.get('/api/v1/strength/workouts/active'))) as {
-      active?: { workout: { id: string } };
-    };
-    if (current.active) {
-      await api.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
-    }
+    await discardActive(page);
     await follower.close();
   }
 });
 
 test('says so when the server does not answer the start of a workout', async ({ page, context }) => {
-  const api = page.request;
-  const current = (await json(api.get('/api/v1/strength/workouts/active'))) as {
-    active?: { workout: { id: string } };
-  };
-  if (current.active) {
-    await api.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
-  }
+  await discardActive(page);
   // Hold the start request, like a server that never answers it.
   const gate = Promise.withResolvers<void>();
   const hold = async (route: Route) => {
@@ -196,12 +125,7 @@ test('says so when the server does not answer the start of a workout', async ({ 
 });
 
 const startWorkout = async (page: Page) => {
-  const current = (await json(page.request.get('/api/v1/strength/workouts/active'))) as {
-    active?: { workout: { id: string } };
-  };
-  if (current.active) {
-    await page.request.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
-  }
+  await discardActive(page);
   const id = crypto.randomUUID();
   const data = { id, name: 'Leg day', startedAt: new Date().toISOString() };
   expect(await ok(page.request.post('/api/v1/strength/workouts', { headers, data }))).toBe(true);
@@ -239,6 +163,36 @@ test('goes home when the workout was discarded while the page was offline', asyn
   }
 });
 
+test('steps a set in pounds from the weight just typed', async ({ page }) => {
+  const id = await startWorkout(page);
+  try {
+    const exerciseId = await squatId(page);
+    const blockId = crypto.randomUUID();
+    const op = () => ({ opId: crypto.randomUUID(), at: new Date().toISOString(), position: 1 });
+    const ops = [
+      { ...op(), type: 'block.upsert', id: blockId, exerciseId },
+      { ...op(), type: 'set.upsert', id: crypto.randomUUID(), blockId, kind: 'working', enteredUnit: 'lb' },
+    ];
+    expect(await ok(page.request.post(`/api/v1/strength/workouts/${id}/ops`, { headers, data: { ops } }))).toBe(true);
+    await page.goto('/train/workout');
+    // The page loads the workout once more when it gets its events, which empties a field being typed in.
+    await page.waitForLoadState('networkidle');
+    const weight = page.getByRole('textbox', { name: 'Weight' });
+    await weight.fill('100');
+    await weight.press('ArrowUp');
+    await expect(weight).toHaveValue('105');
+    await weight.fill('110');
+    await weight.press('ArrowDown');
+    await expect(weight).toHaveValue('105');
+    const reps = page.getByRole('textbox', { name: 'Reps' });
+    await reps.fill('8');
+    await reps.press('ArrowDown');
+    await expect(reps).toHaveValue('7');
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
 test('keeps the workout and its edits while a proxy answers 404', async ({ page }) => {
   const id = await startWorkout(page);
   const path = `**/api/v1/strength/workouts/${id}**`;
@@ -266,6 +220,156 @@ test('keeps the workout and its edits while a proxy answers 404', async ({ page 
       })
       .not.toBeNull();
     await expect(page).toHaveURL(/\/train\/workout$/);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
+/**
+Starts a workout with one exercise of three sets.
+*/
+const startSets = async (page: Page) => {
+  const id = await startWorkout(page);
+  const exerciseId = await squatId(page);
+  const blockId = crypto.randomUUID();
+  const send = async (...ops: object[]) => {
+    const data = { ops: ops.map((op) => ({ opId: crypto.randomUUID(), at: new Date().toISOString(), ...op })) };
+    expect(await ok(page.request.post(`/api/v1/strength/workouts/${id}/ops`, { headers, data }))).toBe(true);
+  };
+  const sets = [1, 2, 3].map((position) => ({
+    type: 'set.upsert',
+    id: crypto.randomUUID(),
+    blockId,
+    position,
+    kind: 'working',
+    weightKg: 100,
+    reps: 5,
+  }));
+  await send({ type: 'block.upsert', id: blockId, exerciseId, position: 1 }, ...sets);
+  return { id, sets, send };
+};
+const setMenu = (page: Page, set: number) => page.getByRole('button', { name: 'Set options' }).nth(set - 1);
+
+test('opens the menu of a set with the mouse and the keyboard, the first time and again', async ({ page }) => {
+  const { id } = await startSets(page);
+  try {
+    const menu = page.getByRole('menu');
+    const open = [
+      () => setMenu(page, 1).click(),
+      // As a screen reader does, without a pointer.
+      () => setMenu(page, 1).evaluate((button: HTMLElement) => button.click()),
+      ...['Enter', 'Space', 'ArrowDown'].map((key) => () => setMenu(page, 1).press(key)),
+    ];
+    for (const act of open) {
+      // The page makes the menu when it is first opened, so each way gets a new page.
+      await page.goto('/train/workout');
+      for (const time of ['first', 'second']) {
+        const button = setMenu(page, 1);
+        await expect(button, time).toHaveAttribute('aria-haspopup', 'menu');
+        await expect(button, time).toHaveAttribute('aria-expanded', 'false');
+        await act();
+        await expect(menu, time).toBeVisible();
+        // The page behind a menu is hidden from screen readers, so this looks for the button by its place.
+        const opened = page.locator('.menu-button[aria-expanded="true"]');
+        await expect(opened, time).toHaveAttribute('aria-controls', (await menu.getAttribute('id'))!);
+        await expect.poll(() => menu.evaluate((node) => node.contains(document.activeElement)), time).toBe(true);
+        await page.keyboard.press('Escape');
+        await expect(menu, time).toBeHidden();
+        await expect(button, time).toBeFocused();
+      }
+    }
+    // Pressing the button of another set closes the open menu, and pressing it again opens its own.
+    const other = (await setMenu(page, 1).boundingBox())!;
+    const press = () => page.mouse.click(other.x + other.width / 2, other.y + other.height / 2);
+    await setMenu(page, 2).click();
+    await expect(menu).toBeVisible();
+    await press();
+    await expect(menu).toBeHidden();
+    await press();
+    await page.getByRole('menuitemcheckbox', { name: 'Fail' }).click();
+    await expect(page.getByRole('listitem').first().getByText('Fail')).toBeVisible();
+    await expect(page.getByRole('main').getByText('Fail')).toHaveCount(1);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
+test('keeps an open menu in step with another device', async ({ page }) => {
+  const { id, sets, send } = await startSets(page);
+  try {
+    const connected = page.waitForEvent('websocket', (socket) => socket.url().includes('/events'));
+    await page.goto('/train/workout');
+    await connected;
+    await page.waitForLoadState('networkidle');
+    await setMenu(page, 3).click();
+    const kind = (name: string) => page.getByRole('menuitemradio', { name });
+    await expect(kind('Working set')).toBeChecked();
+    await send({ ...sets[2], kind: 'warmup' });
+    await expect(kind('Warm-up set')).toBeChecked();
+    await send({ type: 'set.delete', id: sets[2]!.id });
+    await expect(page.getByRole('menu')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Set options' })).toHaveCount(2);
+  } finally {
+    await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+  }
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('opens the menu of a set when the finger lifts', async ({ page }) => {
+    const { id } = await startSets(page);
+    try {
+      await page.goto('/train/workout');
+      const menu = page.getByRole('menu');
+      for (const set of [1, 1, 3]) {
+        await setMenu(page, set).dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
+        // Longer than it takes to make the menu.
+        await page.waitForTimeout(300);
+        await expect(menu).toBeHidden();
+        await setMenu(page, set).tap();
+        await expect(menu).toBeVisible();
+        const box = (await menu.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(390);
+        await page.touchscreen.tap(5, 400);
+        await expect(menu).toBeHidden();
+      }
+    } finally {
+      await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
+    }
+  });
+});
+
+test('shows edits that were never sent once after opening the workout again', async ({ page }) => {
+  const { id } = await startSets(page);
+  // Also keeps the page from loading the workout again, which would show the edits too.
+  const path = `**/api/v1/strength/workouts/${id}**`;
+  try {
+    await page.goto('/train/workout');
+    await page.route(path, (route) => route.abort());
+    const row = page.getByRole('listitem');
+    await page.getByRole('button', { name: 'Set', exact: true }).click();
+    await row.nth(1).getByRole('textbox', { name: 'Reps' }).fill('8');
+    await row.nth(1).getByRole('textbox', { name: 'Reps' }).press('Enter');
+    await expect(page.getByText('Saving when online')).toBeVisible();
+
+    await page.goto('/train/workout');
+    await expect(row).toHaveCount(4);
+    // Made on top of the edits from before.
+    await page.getByRole('button', { name: 'Set', exact: true }).click();
+    await expect(row).toHaveCount(5);
+    await expect(row.nth(1).getByRole('textbox', { name: 'Reps' })).toHaveValue('8');
+    await page.unroute(path);
+    await expect
+      .poll(async () => {
+        const { workout } = (await json(page.request.get(`/api/v1/strength/workouts/${id}`))) as {
+          workout: { blocks: { sets: { reps: number | null; completedAt: string | null }[] }[] };
+        };
+        return workout.blocks.map(({ sets }) => sets.map(({ reps, completedAt }) => `${reps} ${completedAt !== null}`));
+      })
+      .toEqual([['5 false', '8 true', '5 false', '5 false', '5 false']]);
+    await expect(row).toHaveCount(5);
   } finally {
     await page.request.delete(`/api/v1/strength/workouts/${id}`, { headers });
   }
@@ -342,13 +446,13 @@ Resolves to the messages, which the page shows after that.
 */
 async function leaveWhileSaving(page: Page, answer: (route: Route) => Promise<void>, leave = leaveByLink, from = '/') {
   const id = await startWorkout(page);
-  const exercises = (await json(page.request.get('/api/v1/strength/exercises?q=Squat'))) as ExerciseListDtoOutput;
+  const exerciseId = await squatId(page);
   const blockId = crypto.randomUUID();
   const at = new Date().toISOString();
   const op = () => ({ opId: crypto.randomUUID(), at });
   const set = { id: crypto.randomUUID(), blockId, position: 1, kind: 'working', weightKg: 80, reps: 5 };
   const ops = [
-    { ...op(), type: 'block.upsert', id: blockId, exerciseId: exercises[0]!.id, position: 1 },
+    { ...op(), type: 'block.upsert', id: blockId, exerciseId, position: 1 },
     { ...op(), type: 'set.upsert', ...set, completedAt: at },
   ];
   expect(await ok(page.request.post(`/api/v1/strength/workouts/${id}/ops`, { headers, data: { ops } }))).toBe(true);
@@ -397,14 +501,7 @@ const statusOf = async (page: Page, id: string) => {
 const refuse = (route: Route) => route.fulfill({ status: 503, json: { message: 'Unavailable', statusCode: 503 } });
 
 test.describe('when the page is left while the workout is being saved', () => {
-  test.afterEach(async ({ page }) => {
-    const current = (await json(page.request.get('/api/v1/strength/workouts/active'))) as {
-      active?: { workout: { id: string } };
-    };
-    if (current.active) {
-      await page.request.delete(`/api/v1/strength/workouts/${current.active.workout.id}`, { headers });
-    }
-  });
+  test.afterEach(({ page }) => discardActive(page));
 
   for (const [way, leave, from] of [
     ['by back', leaveByBack, '/'],

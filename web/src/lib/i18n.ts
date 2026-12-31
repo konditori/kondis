@@ -54,7 +54,8 @@ export function translate(
 ) {
   let value = catalogs[locale]![key];
   for (const [name, replacement] of Object.entries(values)) {
-    value = value.replaceAll(`{${name}}`, String(replacement));
+    // From a function, because "$&" and the like mean something in a plain replacement.
+    value = value.replaceAll(`{${name}}`, () => String(replacement));
   }
   return value;
 }

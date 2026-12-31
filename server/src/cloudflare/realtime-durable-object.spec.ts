@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
+import { DISCONNECT_DELAY_MS, RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
 import { LiveActivityProgressEventStatus, UserRole } from 'src/enum';
 import { MAX_PUBLISHED_AUDIENCE, MAX_PUBLISHED_EVENTS, REALTIME_LISTENERS_HEADER } from 'src/realtime/protocol';
 import { DurableObjectRealtimeRepository } from 'src/repositories/cloudflare/durable-object-realtime.repository';
@@ -168,6 +168,22 @@ describe(RealtimeDurableObject.name, () => {
     Object.assign(database, { audience: [], fails: false, lookups: 0 });
   });
 
+  it('closes expired sockets once and wakes next for one that is still open', async () => {
+    const open = { ...attachment(UserRole.User), sessionExpiresAt: Date.now() + 60_000 };
+    const expired = Object.assign(socket({ ...open, sessionExpiresAt: Date.now() - 1 }), { readyState: 1 });
+    vi.mocked(expired.close).mockImplementation(() => {
+      expired.readyState = WebSocket.CLOSING;
+    });
+    const sockets = [expired, Object.assign(socket(open), { readyState: WebSocket.OPEN })];
+    const setAlarm = vi.fn();
+    const hub = new RealtimeDurableObject({ getWebSockets: () => sockets, storage: { setAlarm } } as never, {});
+
+    await hub.alarm();
+
+    expect(expired.close).toHaveBeenCalledWith(1008, 'Session expired');
+    expect(setAlarm).toHaveBeenCalledExactlyOnceWith(open.sessionExpiresAt);
+  });
+
   it('accepts authenticated WebSocket upgrades through the Durable Object', async () => {
     const serverSocket = socket(attachment(UserRole.User));
     const clientSocket = {} as WebSocket;
@@ -205,6 +221,23 @@ describe(RealtimeDurableObject.name, () => {
     expect(state.acceptWebSocket).toHaveBeenCalledWith(serverSocket);
     expect(serverSocket.send).toHaveBeenCalledWith(JSON.stringify({ type: 'connected' }));
     vi.unstubAllGlobals();
+  });
+
+  it('drops all sockets a moment after the server asks for it, and closes none itself', async () => {
+    vi.useFakeTimers();
+    const connected = socket(attachment(UserRole.User));
+    const abort = vi.fn();
+    const hub = new RealtimeDurableObject({ abort, getWebSockets: () => [connected] } as never, {});
+
+    const response = await hub.fetch(new Request('https://realtime.internal/disconnect', { method: 'POST' }));
+
+    expect(response.status).toBe(204);
+    // The server stops taking connections in this time, so that no socket opens after the others were dropped.
+    expect(abort).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(DISCONNECT_DELAY_MS);
+    expect(abort).toHaveBeenCalledOnce();
+    expect(connected.close).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it('routes job events only to admin sockets and rejects malformed publications', async () => {

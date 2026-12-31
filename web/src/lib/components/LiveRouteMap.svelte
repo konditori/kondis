@@ -12,6 +12,7 @@
   let marker = $state<import("leaflet").CircleMarker>();
   let leaflet = $state<typeof import("leaflet")>();
   let didFit = false;
+  let centred = false;
 
   $effect(() => {
     if (!map || !line || !marker || !leaflet || coordinates.length === 0)
@@ -24,9 +25,10 @@
     if (!didFit && points.length >= 2) {
       map.fitBounds(line.getBounds(), { padding: [36, 36] });
       didFit = true;
-    } else if (follow) {
+    } else if (follow || !centred) {
       map.panTo(points.at(-1)!, { animate: true, duration: 0.35 });
     }
+    centred = true;
   });
 
   onMount(() => {

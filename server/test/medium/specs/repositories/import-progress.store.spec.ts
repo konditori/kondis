@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 
 import { ImportProgressStatus, TakeoutImportItemKind, TakeoutImportItemTerminalStatus, TakeoutSource } from 'src/enum';
@@ -35,6 +36,68 @@ describe(TakeoutRepository.name, () => {
 
   const queue = (store: TakeoutRepository, id: string, userId: string, files: ReturnType<typeof file>[]) =>
     db.transaction().execute((trx) => store.queueActivityFiles(id, userId, files, trx));
+
+  const countBlocked = async () => {
+    const { rows } = await sql<{ blocked: number }>`
+      SELECT count(*)::int AS blocked FROM pg_stat_activity
+      WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
+    `.execute(db);
+    return rows[0].blocked;
+  };
+
+  it('registers more items than one statement can take', async () => {
+    const { store, user, id } = await setup();
+    const items = Array.from({ length: 17_000 }, (_, index) => ({
+      itemKey: `activity-${index}`,
+      kind: TakeoutImportItemKind.Activity,
+      metadata: {},
+    }));
+
+    await expect(store.registerItems(id, user.id, items)).resolves.toHaveLength(items.length + 3);
+    await expect(store.get(id, user.id)).resolves.toMatchObject({ total: items.length + 3 });
+  });
+
+  it('counts only the new items when an archive is registered again, and keeps what became of the others', async () => {
+    const { store, user, id, items } = await setup();
+    await queue(store, id, user.id, [file('a'), file('b')]);
+    await store.completeItem(id, 'a', TakeoutImportItemTerminalStatus.Completed);
+    await store.beginItem(id, user.id, 'c', TakeoutImportItemKind.Activity);
+    const added = { itemKey: 'd', kind: TakeoutImportItemKind.Activity, metadata: {} };
+
+    // The server that was submitting the third item is gone, so that item is up again.
+    const pending = await store.registerItems(id, user.id, [...items, added, added]);
+
+    expect(pending.toSorted()).toEqual(['c', 'd']);
+    await expect(store.get(id, user.id)).resolves.toMatchObject({ total: 4, uploaded: 2, processed: 1 });
+  });
+
+  // Every pass of the unpacking registers the archive's items again, while the files of the last pass are parsed. A
+  // finished item is locked first and the import's row after it. Registering takes the import's row first, so it must
+  // not wait for an item then. Holding the import's row here stops both halfway.
+  it('registers the items again without a deadlock while one of them is finished', async () => {
+    const { store, user, id, items } = await setup();
+    await queue(store, id, user.id, [file('a'), file('b')]);
+    const hold = await db.startTransaction().execute();
+    try {
+      await hold.selectFrom('takeout_import').select('id').where('id', '=', id).forUpdate().execute();
+      const registered = store.registerItems(id, user.id, items);
+      await expect.poll(countBlocked).toBe(1);
+      const finished = store.completeItem(id, 'b', TakeoutImportItemTerminalStatus.Completed);
+      const both = Promise.allSettled([registered, finished]);
+      await expect.poll(countBlocked).toBe(2);
+      await hold.commit().execute();
+
+      await expect(both).resolves.toEqual([
+        { status: 'fulfilled', value: ['c'] },
+        { status: 'fulfilled', value: undefined },
+      ]);
+      await expect(store.get(id, user.id)).resolves.toMatchObject({ total: 3, uploaded: 2, processed: 1, failed: 0 });
+    } finally {
+      if (!hold.isCommitted) {
+        await hold.rollback().execute();
+      }
+    }
+  });
 
   it('claims each concurrent upload once and counts terminal notifications once', async () => {
     const { store, user, id } = await setup();

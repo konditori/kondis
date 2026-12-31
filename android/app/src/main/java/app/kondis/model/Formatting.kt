@@ -35,6 +35,11 @@ fun sportLabel(sport: String): String =
         .replace("E Bike", "E-bike")
         .replace("Hiit", "HIIT")
 
+fun isCyclingSport(sport: String): Boolean = sport.contains("ride") || sport.contains("bike")
+
+/** Runs, walks and hikes read as pace; everything else as speed. */
+fun isPaceSport(sport: String): Boolean = sport.contains("run") || sport == "walk" || sport == "hike"
+
 fun defaultWorkoutTitle(
     sport: String,
     startedAt: Instant,
@@ -50,11 +55,11 @@ fun defaultWorkoutTitle(
             else -> "Night"
         }
     val activity =
-        when (sport.lowercase(Locale.ROOT)) {
-            "run", "trail_run" -> "Run"
-            "walk", "hike" -> "Walk"
-            "ride", "virtual_ride", "ebike" -> "Ride"
-            "swim" -> "Swim"
+        when {
+            sport == "run" || sport == "trail_run" -> "Run"
+            sport == "walk" || sport == "hike" -> "Walk"
+            isCyclingSport(sport) -> "Ride"
+            sport == "swim" -> "Swim"
             else -> "Workout"
         }
     return "$weekday $timeOfDay $activity"

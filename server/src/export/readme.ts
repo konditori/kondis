@@ -7,6 +7,8 @@ const CONVENTIONS = `## Conventions
 
 - Text files are UTF-8. JSON files are pretty-printed; \`.jsonl\` files hold one JSON object per line.
 - CSV files follow RFC 4180: a header row, comma separated, CRLF line ends, quotes around values that need them.
+  A text that a spreadsheet would run as a formula, one starting with \`=\`, \`+\`, \`-\`, \`@\`, a tab or a carriage
+  return, has a \`'\` in front of it.
 - Units are SI and named in the field: \`_m\` metres, \`_s\` seconds, \`_mps\` metres per second, \`_kg\`
   kilograms, \`_bpm\` beats per minute, \`_rpm\` revolutions or steps per minute, \`_w\` watts, \`_kcal\`
   kilocalories, \`_c\` degrees Celsius. Your unit setting in Kondis does not change the files.
@@ -58,7 +60,7 @@ ${SPLIT}
 | \`strength/sets.csv\` | Every set of every workout on its own row, for spreadsheets. |
 | \`strength/records.csv\` | Your personal records as you set them. |
 | \`strength/routines.json\` | Your routines and their plans. |
-| \`strength/exercises.json\` | Exercises you created (\`custom: true\`) and the built-in ones you used. |
+| \`strength/exercises.json\` | Exercises you created (\`custom: true\`) and the built-in ones you used or planned. |
 | \`strength/preferences.json\` | Rest timer, plates, gyms and per-exercise settings. |
 | \`social/following.csv\`, \`followers.csv\`, \`blocked.csv\` | The people you follow, who follow you and whom you block. |
 | \`social/comments.jsonl\` | Comments you wrote on anyone's activities. Comments on your own activities are also in their folders. |

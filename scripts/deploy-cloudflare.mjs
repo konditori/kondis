@@ -1,9 +1,5 @@
 import { runCf, writeCfProject } from "../server/scripts/cf-deployment.mjs";
 import { readFile } from "node:fs/promises";
-import {
-  cleanStagedDemoMedia,
-  stageDemoMedia,
-} from "../deployment/demo/media.mjs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -19,11 +15,10 @@ const hostnamePattern =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
 
 const usage =
-  () => `Usage: mise run deploy:cloudflare -- <environment> [--dry-run] [--config-dir <path>]
+  () => `Usage: mise run deploy:cloudflare -- <environment> [--dry-run]
 
 Required environment:
   KONDIS_HYPERDRIVE_ID  Hyperdrive ID for this deployment
- KONDIS_DEMO_MODE     Set to true for the immutable public demo deployment
 
 Examples:
   mise run deploy:cloudflare -- worker-name
@@ -55,35 +50,14 @@ const isAlreadyExistsError = (error) =>
     String(error?.message ?? error),
   );
 
-const createR2Bucket = async (bucketName) => {
-  console.log(`Creating R2 bucket: ${bucketName}`);
+const createResource = async (kind, name, args) => {
+  console.log(`Creating ${kind}: ${name}`);
   try {
-    await runCf(["r2", "buckets", "create", "--name", bucketName], {
-      capture: true,
-    });
-    console.log(`R2 bucket created: ${bucketName}`);
+    await runCf(args, { capture: true });
+    console.log(`${kind} created: ${name}`);
   } catch (error) {
-    if (isAlreadyExistsError(error)) {
-      console.log(`R2 bucket already exists: ${bucketName}`);
-      return;
-    }
-    throw error;
-  }
-};
-
-const createQueue = async (queueName) => {
-  console.log(`Creating queue: ${queueName}`);
-  try {
-    await runCf(["queues", "create", "--queue-name", queueName], {
-      capture: true,
-    });
-    console.log(`Queue created: ${queueName}`);
-  } catch (error) {
-    if (isAlreadyExistsError(error)) {
-      console.log(`Queue already exists: ${queueName}`);
-      return;
-    }
-    throw error;
+    if (!isAlreadyExistsError(error)) throw error;
+    console.log(`${kind} already exists: ${name}`);
   }
 };
 
@@ -93,23 +67,9 @@ const readJsonc = async (path, parseJsonc) =>
 const parseArguments = () => {
   const argumentsList = process.argv.slice(2);
   const dryRun = argumentsList.includes("--dry-run");
-  const positional = [];
-  let configDirArgument;
-
-  for (let index = 0; index < argumentsList.length; index += 1) {
-    const argument = argumentsList[index];
-    if (argument === "--dry-run") continue;
-    if (argument === "--config-dir") {
-      const nextArgument = argumentsList[index + 1];
-      if (!nextArgument || nextArgument.startsWith("--")) {
-        throw new Error(`--config-dir requires a path.\n\n${usage()}`);
-      }
-      configDirArgument = nextArgument;
-      index += 1;
-      continue;
-    }
-    positional.push(argument);
-  }
+  const positional = argumentsList.filter(
+    (argument) => argument !== "--dry-run",
+  );
 
   if (positional.includes("--help") || positional.includes("-h")) {
     console.log(usage());
@@ -117,9 +77,6 @@ const parseArguments = () => {
   }
   if (positional.length > 1)
     throw new Error(`Expected one environment name.\n\n${usage()}`);
-  if (!configDirArgument && argumentsList.includes("--config-dir")) {
-    throw new Error(`--config-dir requires a path.\n\n${usage()}`);
-  }
 
   const environment = positional[0] || process.env.CLOUDFLARE_ENV;
   if (!environment || !environmentPattern.test(environment)) {
@@ -144,11 +101,6 @@ const parseArguments = () => {
     );
   }
 
-  const demoModeSetting = process.env.KONDIS_DEMO_MODE || "false";
-  if (!["true", "false"].includes(demoModeSetting)) {
-    throw new Error("KONDIS_DEMO_MODE must be either true or false.");
-  }
-  const demoMode = demoModeSetting === "true";
   const webHostname = process.env.KONDIS_WEB_HOSTNAME;
   const webRouteMode = process.env.KONDIS_WEB_ROUTE_MODE || "custom-domain";
   const webZoneName = process.env.KONDIS_WEB_ZONE_NAME;
@@ -169,13 +121,9 @@ const parseArguments = () => {
     dryRun,
     hyperdriveId,
     nodeProcessorEnabled: nodeProcessorEnabled === "true",
-    demoMode,
     webHostname,
     webRouteMode,
     webZoneName,
-    configDir: configDirArgument
-      ? resolve(rootDir, configDirArgument)
-      : undefined,
   };
 };
 
@@ -185,11 +133,9 @@ const main = async () => {
     dryRun,
     hyperdriveId,
     nodeProcessorEnabled,
-    demoMode,
     webHostname,
     webRouteMode,
     webZoneName,
-    configDir,
   } = parseArguments();
   const require = createRequire(
     resolve(serverDir, "scripts/generate-cloudflare-config.cjs"),
@@ -200,25 +146,12 @@ const main = async () => {
     parseJsonc,
   } = require(resolve(serverDir, "scripts/generate-cloudflare-config.cjs"));
 
-  const apiBaseConfigSource = await readJsonc(
-    configDir
-      ? resolve(configDir, "wrangler-api.jsonc")
-      : resolve(serverDir, "wrangler.jsonc"),
+  const apiBaseConfig = await readJsonc(
+    resolve(serverDir, "wrangler.jsonc"),
     parseJsonc,
   );
-  const apiBaseConfig = process.env.KONDIS_DEMO_MEDIA_BASE_URL
-    ? {
-        ...apiBaseConfigSource,
-        vars: {
-          ...(apiBaseConfigSource.vars || {}),
-          KONDIS_DEMO_MEDIA_BASE_URL: process.env.KONDIS_DEMO_MEDIA_BASE_URL,
-        },
-      }
-    : apiBaseConfigSource;
   const webBaseConfig = await readJsonc(
-    configDir
-      ? resolve(configDir, "wrangler-web.jsonc")
-      : resolve(webDir, "wrangler.jsonc"),
+    resolve(webDir, "wrangler.jsonc"),
     parseJsonc,
   );
   const apiConfig = generateCloudflareConfig({
@@ -226,22 +159,16 @@ const main = async () => {
     environment,
     hyperdriveId,
     nodeProcessorEnabled,
-    demoMode,
   });
-  const executorConfig = demoMode
-    ? undefined
-    : generateQueueExecutorConfig({
-        baseConfig: apiBaseConfig,
-        environment,
-        hyperdriveId,
-      });
+  const executorConfig = generateQueueExecutorConfig({
+    baseConfig: apiBaseConfig,
+    environment,
+    hyperdriveId,
+  });
   const apiWorkerName = apiConfig.name;
   const webConfig = {
     ...webBaseConfig,
-    name:
-      demoMode && environment === "demo"
-        ? webBaseConfig.name
-        : `${webBaseConfig.name}-${environment}`,
+    name: `${webBaseConfig.name}-${environment}`,
     ...(webHostname
       ? {
           routes: [
@@ -251,10 +178,6 @@ const main = async () => {
           ],
         }
       : {}),
-    vars: {
-      ...(webBaseConfig.vars || {}),
-      ...(demoMode ? { KONDIS_DEMO_MODE: "true" } : {}),
-    },
     services: (webBaseConfig.services || []).map((service) =>
       service.binding === "KONDIS_API"
         ? { ...service, service: apiWorkerName }
@@ -262,21 +185,15 @@ const main = async () => {
     ),
   };
 
-  const apiProject = await writeCfProject(apiConfig, configDir || serverDir);
-  const executorProject =
-    executorConfig && (await writeCfProject(executorConfig, serverDir));
+  const apiProject = await writeCfProject(apiConfig, serverDir);
+  const executorProject = await writeCfProject(executorConfig, serverDir);
   const webBuildDir = resolve(webDir, ".svelte-kit/cloudflare");
   webConfig.main = resolve(webBuildDir, "worker/index.js");
   webConfig.assets = {
     ...webConfig.assets,
     directory: resolve(webBuildDir, "client"),
   };
-  const webProject = await writeCfProject(webConfig, configDir || webDir, {
-    extraExports:
-      demoMode && environment === "demo"
-        ? ["MaintenanceTimerDurableObject"]
-        : [],
-  });
+  const webProject = await writeCfProject(webConfig, webDir);
 
   const bucketNames = (apiConfig.r2_buckets || [])
     .map(({ bucket_name }) => bucket_name)
@@ -291,9 +208,7 @@ const main = async () => {
 
   console.log(`Cloudflare environment: ${environment}`);
   console.log(`API Worker: ${apiWorkerName}`);
-  console.log(
-    `Queue executor: ${executorConfig?.name || "not deployed (demo mode)"}`,
-  );
+  console.log(`Queue executor: ${executorConfig.name}`);
   console.log(`Web Worker: ${webConfig.name}`);
   console.log(
     `Hyperdrive: ${hyperdriveId.slice(0, 6)}…${hyperdriveId.slice(-4)}`,
@@ -301,8 +216,7 @@ const main = async () => {
   console.log(`R2 buckets: ${bucketNames.join(", ") || "none"}`);
   console.log(`Queues: ${queueNames.join(", ") || "none"}`);
   console.log(`Generated API config: ${apiProject}`);
-  if (executorConfig)
-    console.log(`Generated queue executor config: ${executorProject}`);
+  console.log(`Generated queue executor config: ${executorProject}`);
   console.log(`Generated web config: ${webProject}`);
 
   if (dryRun) {
@@ -312,13 +226,26 @@ const main = async () => {
     return;
   }
 
-  for (const bucketName of bucketNames) await createR2Bucket(bucketName);
-  for (const queueName of queueNames) await createQueue(queueName);
-
-  if (executorConfig) {
-    console.log(`Deploying queue executor first: ${executorConfig.name}`);
-    await runCf(["deploy"], { cwd: executorProject });
+  for (const name of bucketNames) {
+    await createResource("R2 bucket", name, [
+      "r2",
+      "buckets",
+      "create",
+      "--name",
+      name,
+    ]);
   }
+  for (const name of queueNames) {
+    await createResource("Queue", name, [
+      "queues",
+      "create",
+      "--queue-name",
+      name,
+    ]);
+  }
+
+  console.log(`Deploying queue executor first: ${executorConfig.name}`);
+  await runCf(["deploy"], { cwd: executorProject });
 
   console.log(`Deploying API Worker: ${apiWorkerName}`);
   await runCf(["deploy"], { cwd: apiProject });
@@ -326,22 +253,13 @@ const main = async () => {
   console.log("Building SDK");
   await run(rootDir, ["--filter", "@kondis/sdk", "run", "build"]);
 
-  try {
-    if (demoMode) {
-      await stageDemoMedia();
-    }
-    console.log(`Building web Worker: ${webConfig.name}`);
-    await run(webDir, ["run", "build"], {
-      env: { ...process.env, KONDIS_DEPLOY_TARGET: "cloudflare" },
-    });
+  console.log(`Building web Worker: ${webConfig.name}`);
+  await run(webDir, ["run", "build"], {
+    env: { ...process.env, KONDIS_DEPLOY_TARGET: "cloudflare" },
+  });
 
-    console.log(`Deploying web Worker: ${webConfig.name}`);
-    await runCf(["deploy"], { cwd: webProject });
-  } finally {
-    if (demoMode) {
-      await cleanStagedDemoMedia();
-    }
-  }
+  console.log(`Deploying web Worker: ${webConfig.name}`);
+  await runCf(["deploy"], { cwd: webProject });
   console.log("Cloudflare deployment complete.");
 };
 

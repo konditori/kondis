@@ -27,17 +27,41 @@ public struct MatchedRouteEfforts: Hashable, Sendable {
     public var sourceActivityId: String?
     /// Every activity with a start time, oldest first.
     public var efforts: [RouteEffort]
+    /// The calendar that the years are of.
+    private let calendar: Calendar
 
     public init(history: MatchedRouteHistory?, calendar: Calendar = .current) {
         let activities = history?.activities ?? []
         let source = activities.first { $0.id == history?.sourceActivityId } ?? activities.first
-        cycling = source.map { ActivityDetailRules.isCycling($0.sport) } ?? false
-        sourceActivityId = source?.id
         // Sorted stably, so activities that started at the same moment keep the server's order.
         let dated = activities.compactMap { activity in KondisDate.parse(activity.startedAt).map { (activity, $0) } }
             .enumerated()
             .sorted { $0.element.1 != $1.element.1 ? $0.element.1 < $1.element.1 : $0.offset < $1.offset }
             .map(\.element)
+        self.init(
+            dated: dated,
+            cycling: source.map { ActivityDetailRules.isCycling($0.sport) } ?? false,
+            sourceActivityId: source?.id,
+            calendar: calendar
+        )
+    }
+
+    /// The same activities by the years of [calendar], so that the device's time zone may change after they were loaded.
+    public func by(_ calendar: Calendar = .current) -> MatchedRouteEfforts {
+        guard calendar != self.calendar else { return self }
+        return MatchedRouteEfforts(
+            dated: efforts.map { ($0.activity, $0.at) },
+            cycling: cycling,
+            sourceActivityId: sourceActivityId,
+            calendar: calendar
+        )
+    }
+
+    /// Ranks activities that are sorted by their start.
+    private init(dated: [(Activity, Date)], cycling: Bool, sourceActivityId: String?, calendar: Calendar) {
+        self.cycling = cycling
+        self.sourceActivityId = sourceActivityId
+        self.calendar = calendar
         let speeds = dated.map { activity, _ in (activity.metrics?.avgSpeed).flatMap { $0 > 0 ? $0 : nil } }
         let years = dated.map { _, at in calendar.component(.year, from: at) }
         let overall = Self.ranks(Array(speeds.indices), speeds: speeds)

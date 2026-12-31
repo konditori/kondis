@@ -47,3 +47,34 @@ test('the Micro client defers fetching and forwards cancellation', async () => {
   await Micro.runPromise(Micro.fiberInterrupt(fiber));
   assert.equal(signal.aborted, true);
 });
+
+test('a request with a signal works where AbortSignal.any is missing', async () => {
+  const { activityImageControllerFile } = await import('../build/effect-client.js');
+  const Micro = await import('effect/Micro');
+  const { any } = AbortSignal;
+  AbortSignal.any = undefined;
+  try {
+    const caller = new AbortController();
+    let sent;
+    const answer = Micro.runPromise(
+      activityImageControllerFile(
+        { imageId: 'image-id', variant: 'original' },
+        {
+          baseUrl: 'http://localhost/api/v1',
+          signal: caller.signal,
+          fetch: (_url, { signal }) => {
+            sent = signal;
+            return new Promise((_resolve, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason));
+              caller.abort(new Error('left the page'));
+            });
+          },
+        },
+      ),
+    );
+    await assert.rejects(answer);
+    assert.equal(sent.reason.message, 'left the page');
+  } finally {
+    AbortSignal.any = any;
+  }
+});

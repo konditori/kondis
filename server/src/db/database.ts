@@ -2,6 +2,7 @@ import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 
 import type { DB } from 'src/db/schema';
+import { Logger } from 'src/logger';
 import type { DatabaseConfig, KondisDatabase } from 'src/types';
 
 let typeParsersConfigured = false;
@@ -99,6 +100,9 @@ export const createDatabase = (config: DatabaseConfig): KondisDatabase => {
     database: config.database,
     max: 10,
   });
+  // PostgreSQL closes idle connections when it restarts. The pool replaces them, but without a listener the error
+  // would end the process.
+  pool.on('error', (error) => new Logger('Database').warn(`Lost an idle database connection: ${error.message}`));
 
   return new Kysely<DB>({ dialect: new PostgresDialect({ pool }) });
 };

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Card
@@ -34,6 +35,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kondis.model.UnitSystem
 import app.kondis.takeout.TakeoutSource
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.i18n.tr
@@ -184,19 +186,8 @@ fun SettingsScreen(
                 Text(if (state.checking) tr("checking") else tr("save_and_test_connection"))
             }
         }
-        state.message?.let { message ->
-            Text(
-                message,
-                color =
-                    if (message ==
-                        "Connected successfully"
-                    ) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-            )
-        }
+        if (state.connected) Text(tr("connected_successfully"), color = MaterialTheme.colorScheme.primary)
+        state.error?.let { ActionErrorText(it) }
     }
 
     if (showSignOutConfirmation) {
@@ -251,7 +242,7 @@ private fun UnitOption(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.Dns,
+                if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = null,
                 tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )

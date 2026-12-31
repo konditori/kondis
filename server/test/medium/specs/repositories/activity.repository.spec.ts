@@ -138,7 +138,10 @@ describe(ActivityRepository.name, () => {
       await expect(search('gravel')).resolves.toEqual([ride]);
       await expect(search('l_nch l%p')).resolves.toEqual([described]);
       await expect(search('gravel_r')).resolves.toEqual([ride]);
-      await expect(search('race,commute')).resolves.toEqual([tagged]);
+      await expect(search('r_ce')).resolves.toEqual([tagged]);
+      await expect(search('race%commute')).resolves.toEqual([]);
+      await expect(search(',')).resolves.toEqual([]);
+      await expect(search('{')).resolves.toEqual([]);
       await expect(search('nowhere')).resolves.toEqual([]);
     });
 

@@ -102,11 +102,15 @@ import app.kondis.model.formatDuration
 import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isCyclingSport
+import app.kondis.model.isPaceSport
 import app.kondis.model.photoChanges
 import app.kondis.model.sportLabel
 import app.kondis.strength.LoggedSets
 import app.kondis.strength.WorkoutLifts
 import app.kondis.strength.weightIn
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.ActivityImageSlide
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.InitialAvatar
@@ -121,6 +125,7 @@ import app.kondis.ui.components.VideoPillOverlay
 import app.kondis.ui.components.VideoUploadTiles
 import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.bestEffortLabel
+import app.kondis.ui.components.rankText
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.record.ActivityTypePicker
@@ -176,6 +181,7 @@ fun ActivityDetailRoute(
         onLoadImage = viewModel::loadImage,
         onDeletePhoto = viewModel::deletePhoto,
         onRemoveVideoUpload = viewModel::removeVideoUpload,
+        onRetryPhotos = viewModel::retryPhotos,
         onVideoSource = viewModel::videoSource,
         onLoadRecordedTrack = viewModel::recordedTrack,
     )
@@ -198,13 +204,16 @@ fun ActivityDetailScreen(
     onLoadImage: LoadImage,
     onDeletePhoto: (String) -> Unit = {},
     onRemoveVideoUpload: (String) -> Unit = {},
+    onRetryPhotos: () -> Unit = {},
     onVideoSource: suspend (String) -> ActivityVideoSource? = { null },
     onLoadRecordedTrack: suspend () -> Track? = { null },
 ) {
     LaunchedEffect(state.deleted) {
         if (state.deleted) onDeleted()
     }
-    val activity = state.activity
+    // Until the detail is there, what the feed knows of the activity. What needs the detail waits for it.
+    val complete = state.activity != null
+    val activity = state.activity ?: remember(state.feedCopy) { state.feedCopy?.withoutDetail() }
     if (activity == null) {
         Column(
             modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -212,11 +221,7 @@ fun ActivityDetailScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             if (state.loading) CircularProgressIndicator()
-            state.errorMessage?.let {
-                Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Text(it, modifier = Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onRefresh) { Text(tr("try_again")) }
-            }
+            state.errorMessage?.let { LoadFailure(it, onRefresh) }
         }
         return
     }
@@ -233,6 +238,7 @@ fun ActivityDetailScreen(
     var photosAtEdit by remember(activity.id) { mutableStateOf(activity.images) }
     var draftPhotos by remember(activity.id) { mutableStateOf(activity.images) }
     var editingPhotos by remember(activity.id) { mutableStateOf(false) }
+    LaunchedEffect(state.saves) { editing = false }
     var descriptionExpanded by remember(activity.id) { mutableStateOf(false) }
     LazyColumn(
         modifier =
@@ -245,11 +251,12 @@ fun ActivityDetailScreen(
         item {
             DetailHeader(
                 activity = activity,
+                complete = complete,
                 units = units,
                 onBack = onBack,
                 onLoadImage = onLoadImage,
                 onEdit =
-                    if (!queuedForSync) {
+                    if (state.isOwner) {
                         {
                             draftName = activity.name.orEmpty()
                             draftDescription = activity.description.orEmpty()
@@ -263,9 +270,9 @@ fun ActivityDetailScreen(
                     } else {
                         null
                     },
-                onAddImages = if (!queuedForSync) onAddImages else null,
+                onAddImages = if (state.isOwner) onAddImages else null,
                 addMediaLabel = tr(if (state.videosEnabled) "add_photos_and_videos" else "add_photos"),
-                onDelete = if (!queuedForSync) ({ showDeleteDialog = true }) else null,
+                onDelete = if (state.isOwner) ({ showDeleteDialog = true }) else null,
                 onDeletePhoto = if (state.isOwner) onDeletePhoto else null,
                 onVideoSource = onVideoSource,
                 onLoadRecordedTrack = onLoadRecordedTrack,
@@ -289,6 +296,9 @@ fun ActivityDetailScreen(
         if (state.uploadingPhotos || state.processingPhotoIds.isNotEmpty() || state.photoError != null) {
             item { PhotoUploadStatus(state) }
         }
+        state.failedPhotos?.let { failed ->
+            item { FailedPhotosMessage(failed, onRetryPhotos) }
+        }
         if (state.isOwner && state.videoUploads.isNotEmpty()) {
             item {
                 VideoUploadTiles(
@@ -297,6 +307,9 @@ fun ActivityDetailScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
+        }
+        state.mutationError?.takeUnless { editing }?.let { error ->
+            item { ActionErrorText(error, Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
         }
         if (editing) {
             item {
@@ -320,6 +333,9 @@ fun ActivityDetailScreen(
                     onTagsChange = { draftTags = it },
                     onCancel = { editing = false },
                     onSave = {
+                        // As they are now: a save that failed halfway may have removed or moved some already.
+                        val known = photosAtEdit.map { it.id }.toSet()
+                        val photos = activity.images.filter { it.id in known }
                         onUpdate(
                             ActivityUpdate(
                                 name = draftName.trim().ifBlank { null },
@@ -328,9 +344,8 @@ fun ActivityDetailScreen(
                                 excludeFromRankings = draftExcludeFromRankings,
                                 tags = draftTags,
                             ),
-                            photoChanges(photosAtEdit, draftPhotos.map { it.id }),
+                            photoChanges(photos, draftPhotos.map { it.id }),
                         )
-                        editing = false
                     },
                     onDelete = { showDeleteDialog = true },
                 )
@@ -385,7 +400,7 @@ fun ActivityDetailScreen(
             item {
                 RepeatedRouteCard(
                     count = activity.matchedRouteCount,
-                    cycling = isCycling(activity.sport),
+                    cycling = isCyclingSport(activity.sport),
                     onClick = { onMatchedRoutes(activity.id) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
@@ -402,11 +417,11 @@ fun ActivityDetailScreen(
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         BestEffortsTable(
                             efforts = distanceEfforts,
-                            cycling = isCycling(activity.sport),
+                            cycling = isCyclingSport(activity.sport),
                             units = units,
                             excludedFromRankings = activity.excludeFromRankings,
                             onEffortClick = { effort ->
-                                onBestEfforts(if (isCycling(activity.sport)) "ride" else "run", effort.type)
+                                onBestEfforts(if (isCyclingSport(activity.sport)) "ride" else "run", effort.type)
                             },
                             compact = maxWidth < 500.dp,
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -425,7 +440,7 @@ fun ActivityDetailScreen(
                 }
             }
         }
-        if (!isCycling(activity.sport)) {
+        if (!isCyclingSport(activity.sport)) {
             activity.analysis?.splits?.takeIf(List<*>::isNotEmpty)?.let { splits ->
                 item { SectionTitle(eyebrow = null, title = tr("splits")) }
                 item {
@@ -435,6 +450,16 @@ fun ActivityDetailScreen(
                         units = units,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
+                }
+            }
+        }
+        if (!complete) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(24.dp).testTag("activity-detail-pending"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    state.errorMessage?.let { LoadFailure(it, onRefresh) } ?: CircularProgressIndicator()
                 }
             }
         }
@@ -458,7 +483,12 @@ fun ActivityDetailScreen(
                     .testTag("delete-activity-dialog"),
             onDismissRequest = { if (!state.deleting) showDeleteDialog = false },
             title = { Text(tr("delete_activity")) },
-            text = { Text(tr("delete_activity_confirmation")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(tr("delete_activity_confirmation"))
+                    state.mutationError?.takeIf { it.key == DELETE_FAILED }?.let { ActionErrorText(it) }
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = onDelete,
@@ -479,6 +509,16 @@ fun ActivityDetailScreen(
             },
         )
     }
+}
+
+@Composable
+private fun LoadFailure(
+    error: ActionError,
+    onRetry: () -> Unit,
+) {
+    Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+    ActionErrorText(error, Modifier.padding(top = 12.dp))
+    TextButton(onClick = onRetry) { Text(tr("try_again")) }
 }
 
 @Composable
@@ -539,7 +579,7 @@ private fun SplitsTable(
         TableHeader {
             TableCell(tr("kilometre_abbreviation"), .85f, bold = true)
             TableCell(if (cycling) tr("speed") else tr("pace"), 1.35f, bold = true)
-            if (hasHeartRate) TableCell("HR", .8f, bold = true)
+            if (hasHeartRate) TableCell(tr("heart_rate_column"), .8f, bold = true)
             TableCell(tr("elevation_short"), .85f, bold = true)
         }
         splits.forEachIndexed { index, split ->
@@ -637,7 +677,7 @@ private fun BestEffortsTable(
                         }
                         achievement?.let {
                             Text(
-                                achievementText(effort),
+                                rankText(effort.overallRank, effort.yearRank, effort.year),
                                 modifier = Modifier.padding(top = 2.dp),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -666,7 +706,7 @@ private fun PowerBestEffortsTable(
         }
         efforts.forEach { effort ->
             val rank = if (excludedFromRankings) null else achievement(effort)
-            TableRow(onClick = {}) {
+            TableRow {
                 if (rank != null) {
                     MedalIcon(
                         tint = rankColor(rank),
@@ -700,15 +740,11 @@ private fun TableHeader(content: @Composable androidx.compose.foundation.layout.
 }
 
 @Composable
-private fun TableRow(
-    onClick: (() -> Unit)? = null,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-) {
+private fun TableRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     HorizontalDivider()
     Row(
         Modifier
             .fillMaxWidth()
-            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -728,8 +764,6 @@ private fun androidx.compose.foundation.layout.RowScope.TableCell(
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
     )
 }
-
-private fun isCycling(sport: String) = sport.contains("ride") || sport.contains("bike")
 
 private fun splitRate(
     distance: Double,
@@ -758,16 +792,6 @@ private fun achievement(effort: app.kondis.model.BestEffort): Int? =
         else -> null
     }
 
-private fun achievementText(effort: app.kondis.model.BestEffort): String =
-    when {
-        effort.overallRank == 1 -> "New best of all time"
-        effort.overallRank == 2 -> "New 2nd best of all time"
-        effort.overallRank == 3 -> "New 3rd best of all time"
-        effort.yearRank == 1 -> "New best of ${effort.year}"
-        effort.yearRank == 2 -> "New 2nd best of ${effort.year}"
-        else -> "New 3rd best of ${effort.year}"
-    }
-
 @Composable
 @ReadOnlyComposable
 private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))
@@ -775,6 +799,8 @@ private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))
 @Composable
 private fun DetailHeader(
     activity: ActivityDetail,
+    /** False for the feed's copy, which cannot be changed. */
+    complete: Boolean,
     units: UnitSystem,
     onBack: () -> Unit,
     onLoadImage: LoadImage,
@@ -808,6 +834,7 @@ private fun DetailHeader(
     // The page the photo viewer opens on, or null while it is closed.
     var photoViewerPage by remember(activity.id) { mutableStateOf<Int?>(null) }
     var showMenu by remember(activity.id) { mutableStateOf(false) }
+    val hasMenu = onAddImages != null || onEdit != null || onDelete != null
     var showMap by remember(activity.id) { mutableStateOf(false) }
     // The track with every point, once the map one can zoom in on has loaded it.
     var recordedTrack by remember(activity.track) { mutableStateOf<Track?>(null) }
@@ -848,55 +875,58 @@ private fun DetailHeader(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Box {
-                        IconButton(
-                            onClick = { showMenu = true },
-                            modifier =
-                                Modifier
-                                    .background(
-                                        MaterialTheme.colorScheme.scrim.copy(alpha = 0.75f),
-                                        CircleShape,
-                                    ).testTag("activity-more-options"),
-                        ) {
-                            Icon(
-                                Icons.Rounded.MoreVert,
-                                contentDescription = tr("more_options"),
-                                tint = Color.White,
-                            )
-                        }
-                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                            onAddImages?.let { addImages ->
-                                DropdownMenuItem(
-                                    text = { Text(addMediaLabel) },
-                                    onClick = {
-                                        showMenu = false
-                                        addImages()
-                                    },
+                    if (hasMenu) {
+                        Box {
+                            IconButton(
+                                onClick = { showMenu = true },
+                                modifier =
+                                    Modifier
+                                        .background(
+                                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.75f),
+                                            CircleShape,
+                                        ).testTag("activity-more-options"),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.MoreVert,
+                                    contentDescription = tr("more_options"),
+                                    tint = Color.White,
                                 )
                             }
-                            onEdit?.let { edit ->
-                                DropdownMenuItem(
-                                    text = { Text(tr("edit")) },
-                                    modifier = Modifier.testTag("activity-edit"),
-                                    onClick = {
-                                        showMenu = false
-                                        edit()
-                                    },
-                                )
-                            }
-                            onDelete?.let { delete ->
-                                DropdownMenuItem(
-                                    text = { Text(tr("common_delete")) },
-                                    onClick = {
-                                        showMenu = false
-                                        delete()
-                                    },
-                                )
+                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                onAddImages?.let { addImages ->
+                                    DropdownMenuItem(
+                                        text = { Text(addMediaLabel) },
+                                        onClick = {
+                                            showMenu = false
+                                            addImages()
+                                        },
+                                    )
+                                }
+                                onEdit?.let { edit ->
+                                    DropdownMenuItem(
+                                        text = { Text(tr("edit")) },
+                                        modifier = Modifier.testTag("activity-edit"),
+                                        onClick = {
+                                            showMenu = false
+                                            edit()
+                                        },
+                                    )
+                                }
+                                onDelete?.let { delete ->
+                                    DropdownMenuItem(
+                                        text = { Text(tr("common_delete")) },
+                                        onClick = {
+                                            showMenu = false
+                                            delete()
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                if (firstImage != null) {
+                // With only a pin on the map, the photo strip below the title shows them all.
+                if (hasMap && firstImage != null) {
                     val openActivityPhotos = tr("open_activity_photos")
                     Box(
                         modifier =
@@ -943,41 +973,43 @@ private fun DetailHeader(
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr("back"))
                         }
                         Spacer(Modifier.weight(1f))
-                        Box {
-                            IconButton(
-                                onClick = { showMenu = true },
-                                modifier = Modifier.testTag("activity-more-options"),
-                            ) {
-                                Icon(Icons.Rounded.MoreVert, contentDescription = tr("more_options"))
-                            }
-                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                onAddImages?.let { addImages ->
-                                    DropdownMenuItem(
-                                        text = { Text(addMediaLabel) },
-                                        onClick = {
-                                            showMenu = false
-                                            addImages()
-                                        },
-                                    )
+                        if (hasMenu) {
+                            Box {
+                                IconButton(
+                                    onClick = { showMenu = true },
+                                    modifier = Modifier.testTag("activity-more-options"),
+                                ) {
+                                    Icon(Icons.Rounded.MoreVert, contentDescription = tr("more_options"))
                                 }
-                                onEdit?.let { edit ->
-                                    DropdownMenuItem(
-                                        text = { Text(tr("edit")) },
-                                        modifier = Modifier.testTag("activity-edit"),
-                                        onClick = {
-                                            showMenu = false
-                                            edit()
-                                        },
-                                    )
-                                }
-                                onDelete?.let { delete ->
-                                    DropdownMenuItem(
-                                        text = { Text(tr("common_delete")) },
-                                        onClick = {
-                                            showMenu = false
-                                            delete()
-                                        },
-                                    )
+                                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                    onAddImages?.let { addImages ->
+                                        DropdownMenuItem(
+                                            text = { Text(addMediaLabel) },
+                                            onClick = {
+                                                showMenu = false
+                                                addImages()
+                                            },
+                                        )
+                                    }
+                                    onEdit?.let { edit ->
+                                        DropdownMenuItem(
+                                            text = { Text(tr("edit")) },
+                                            modifier = Modifier.testTag("activity-edit"),
+                                            onClick = {
+                                                showMenu = false
+                                                edit()
+                                            },
+                                        )
+                                    }
+                                    onDelete?.let { delete ->
+                                        DropdownMenuItem(
+                                            text = { Text(tr("common_delete")) },
+                                            onClick = {
+                                                showMenu = false
+                                                delete()
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1043,7 +1075,6 @@ private fun DetailHeader(
             }
         }
         val metrics = activity.metrics
-        val isRun = activity.sport.contains("run")
         Column(Modifier.fillMaxWidth().background(Kondis.colors.surface)) {
             Hairline()
             StatStrip(
@@ -1061,7 +1092,7 @@ private fun DetailHeader(
                     )
                 } ?: listOf(
                     StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
-                    if (isRun) {
+                    if (isPaceSport(activity.sport)) {
                         StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
                     } else {
                         StatItem(tr("average_speed"), formatSpeed(metrics?.avgSpeed, units))
@@ -1088,8 +1119,8 @@ private fun DetailHeader(
             Hairline()
         }
         if (showMap) {
-            LaunchedEffect(activity.track) {
-                if (hasMap && recordedTrack == null) recordedTrack = onLoadRecordedTrack()
+            LaunchedEffect(activity.track, complete) {
+                if (complete && hasMap && recordedTrack == null) recordedTrack = onLoadRecordedTrack()
             }
             ActivityMapViewer(
                 track = (recordedTrack ?: activity.track).takeIf { hasMap },
@@ -1231,6 +1262,9 @@ private fun ActivityPhotoViewer(
                 pageCount = { activity.images.size },
             )
         val track = activity.track?.takeIf { it.coordinates.size > 1 }
+        // The first photo has the connection to itself. Those next to it load after it, before a swipe asks for them.
+        var firstLoaded by remember { mutableStateOf(false) }
+        val loadImage: LoadImage = { path, size -> onLoadImage(path, size).also { firstLoaded = true } }
 
         Box(
             modifier = Modifier.fillMaxSize().background(Color.Black),
@@ -1239,6 +1273,7 @@ private fun ActivityPhotoViewer(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().padding(top = 60.dp, bottom = 76.dp),
                 pageSpacing = 16.dp,
+                beyondViewportPageCount = if (firstLoaded) 1 else 0,
             ) { page ->
                 val image = activity.images[page]
                 val photoDescription = tr(if (image.isVideo) "video_of" else "photo_of", page + 1, activity.images.size)
@@ -1247,7 +1282,7 @@ private fun ActivityPhotoViewer(
                         image = image,
                         // Settled, so a swipe that is still moving pauses the video it leaves.
                         active = pagerState.settledPage == page,
-                        onLoadImage = onLoadImage,
+                        onLoadImage = loadImage,
                         onVideoSource = onVideoSource,
                         modifier =
                             Modifier
@@ -1257,7 +1292,7 @@ private fun ActivityPhotoViewer(
                 } else {
                     ActivityImageSlide(
                         image = image,
-                        onLoadImage = onLoadImage,
+                        onLoadImage = loadImage,
                         modifier =
                             Modifier
                                 .fillMaxSize()
@@ -1497,7 +1532,7 @@ private fun ActivityEditor(
     onEditPhotos: () -> Unit,
     saving: Boolean,
     deleting: Boolean,
-    error: String?,
+    error: ActionError?,
     onNameChange: (String) -> Unit,
     onDescriptionChange: (String) -> Unit,
     onSportChange: (String) -> Unit,
@@ -1570,7 +1605,7 @@ private fun ActivityEditor(
                 )
             }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 4.dp)) }
+        error?.let { ActionErrorText(it, Modifier.padding(top = 4.dp)) }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
             TextButton(
                 onClick = onDelete,

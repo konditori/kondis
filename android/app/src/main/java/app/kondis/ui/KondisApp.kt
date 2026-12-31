@@ -285,6 +285,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                             entry<FeedKey>(metadata = mapOf(LIST_PANE to true)) {
                                 FeedRoute(
                                     units = loadedSettings.unitSystem,
+                                    viewerId = loadedSettings.accountId,
                                     onActivityClick = { id -> openFromFeed(ActivityDetailKey(id)) },
                                     onPeopleClick = { openFromFeed(PeopleKey) },
                                     onLiveStrengthClick = { id -> openFromFeed(LiveStrengthKey(id)) },
@@ -345,10 +346,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                     onBack = ::navigateBack,
                                     onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
                                     onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
-                                    onSettings = {
-                                        backStack.clear()
-                                        backStack.add(SettingsKey)
-                                    },
+                                    onSettings = { backStack.add(SettingsKey) },
                                 )
                             }
                             entry<SettingsKey> {
@@ -367,10 +365,7 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                     onBack = null,
                                     onActivityClick = { id -> backStack.add(ActivityDetailKey(id)) },
                                     onBestEfforts = { backStack.add(BestEffortsKey("run", "5k")) },
-                                    onSettings = {
-                                        backStack.clear()
-                                        backStack.add(SettingsKey)
-                                    },
+                                    onSettings = { backStack.add(SettingsKey) },
                                 )
                             }
                             entry<ActivityDetailKey> { key ->
@@ -385,7 +380,11 @@ private fun KondisAppContent(viewModel: AppViewModel) {
                                 )
                             }
                             entry<ActivityDiscussionKey> { key ->
-                                ActivityDiscussionRoute(id = key.id, onBack = ::navigateBack)
+                                ActivityDiscussionRoute(
+                                    id = key.id,
+                                    units = loadedSettings.unitSystem,
+                                    onBack = ::navigateBack,
+                                )
                             }
                             entry<MatchedRoutesKey> { key ->
                                 MatchedRoutesRoute(
@@ -560,10 +559,8 @@ internal fun LoginScreen(
                     Text(tr("opening_identity_provider"))
                 }
                 Spacer(Modifier.height(8.dp))
-                if (errorMessage != null) {
-                    KondisButton(onClick = onStartBrowserSignIn, modifier = Modifier.fillMaxWidth()) {
-                        Text(tr("retry_in_browser"))
-                    }
+                KondisButton(onClick = onStartBrowserSignIn, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("retry_in_browser"))
                 }
             }
 

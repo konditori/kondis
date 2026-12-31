@@ -11,14 +11,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** When the feed asks the server. The main thread's clock only moves when a test moves it. */
 @RunWith(RobolectricTestRunner::class)
@@ -147,5 +150,87 @@ class FeedLoadTest {
         gate.countDown()
         awaitTotal(1)
         assertEquals(3, pages)
+    }
+
+    /** Runs the main thread until [condition] holds, or for [millis] when it does not. */
+    private fun runUntil(
+        millis: Long = 10_000,
+        condition: () -> Boolean = { false },
+    ): Boolean {
+        val until = System.nanoTime() + millis * 1_000_000
+        while (!condition()) {
+            if (System.nanoTime() > until) return false
+            main.idle()
+            Thread.sleep(5)
+        }
+        return true
+    }
+
+    @Test
+    fun `a page that comes after another search was typed does not count for it`() {
+        app.activities = List(200) { testActivity(it) }
+        open()
+        awaitTotal(200)
+        val gate = CountDownLatch(1)
+        val asked = AtomicInteger()
+        app.beforeSending = { path ->
+            if (path == "/api/v1/feed" && asked.getAndIncrement() == 0) gate.await(20, TimeUnit.SECONDS)
+        }
+        feed.loadMore()
+        awaitPages(2)
+        feed.setSearch("Run 1")
+        main.idleFor(Duration.ofSeconds(1))
+        val matches = app.activities.filter { "Run 1" in it.name.orEmpty() }
+        awaitTotal(matches.size)
+        gate.countDown()
+        assertTrue(runUntil { !feed.state.value.loadingMore })
+        assertEquals(matches.size, feed.state.value.total)
+        assertEquals("20", feed.state.value.nextCursor)
+
+        while (feed.state.value.nextCursor != null) {
+            val cursor = feed.state.value.nextCursor
+            feed.loadMore()
+            assertTrue(runUntil { feed.state.value.nextCursor != cursor || feed.state.value.moreCached })
+        }
+        while (runUntil(millis = 300) { feed.state.value.moreCached }) feed.loadMore()
+        assertEquals(
+            matches.map { it.id },
+            feed.state.value.activities
+                .map { it.id },
+        )
+    }
+
+    @Test
+    fun `a page that loads while the feed is loaded again leaves no gap`() {
+        val all = List(80) { testActivity(it) }
+        app.activities = all.drop(5)
+        open()
+        feed.setNearTop(true, "user-1")
+        awaitTotal(75)
+
+        // The server answers the first page first, with five new activities. The page under way was asked for before
+        // those, so it starts five below the end of the new first page.
+        val firstMayCome = CountDownLatch(1)
+        val nextMayCome = CountDownLatch(1)
+        val asked = AtomicInteger()
+        app.beforeSending = { path ->
+            if (path == "/api/v1/feed") {
+                val gate = if (asked.getAndIncrement() == 0) firstMayCome else nextMayCome
+                gate.await(20, TimeUnit.SECONDS)
+            }
+        }
+        app.activities = all
+        ShadowSystemClock.advanceBy(Duration.ofMinutes(5))
+        feed.setNearTop(true, "user-1")
+        awaitPages(2)
+        app.activities = all.drop(5)
+        feed.loadMore()
+        awaitPages(3)
+        firstMayCome.countDown()
+        runUntil(millis = 500)
+        nextMayCome.countDown()
+
+        assertTrue(runUntil { !feed.state.value.loadingMore && feed.state.value.activities.size == 40 })
+        assertEquals(all.subList(5, 45), feed.state.value.activities)
     }
 }

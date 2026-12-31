@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { checkAccount, isPublicPage } from "./account";
+import { checkAccount, isPublicPage, loginAddress } from "./account";
 
 const ada = { id: "u1", firstName: "Ada", role: "user" };
 const answer = (body: unknown, status = 200) =>
@@ -18,6 +18,19 @@ describe("isPublicPage", () => {
   );
 });
 
+describe("loginAddress", () => {
+  it.each([
+    ["/you", "/login"],
+    ["/?search=run", "/login"],
+    [
+      "/settings/connections/authorize?state=1",
+      "/login?returnTo=%2Fsettings%2Fconnections%2Fauthorize%3Fstate%3D1",
+    ],
+  ])("signs in on the way to %s at %s", (path, login) =>
+    expect(loginAddress(new URL(path, "https://fitness.example"))).toBe(login),
+  );
+});
+
 describe("checkAccount", () => {
   it("asks the server and not a cache", async () => {
     const request = answer(ada);
@@ -29,12 +42,12 @@ describe("checkAccount", () => {
   });
 
   it("notices a session that ended", async () => {
-    await expect(checkAccount(ada, answer({}, 401))).resolves.toBe("gone");
+    await expect(checkAccount(ada, answer({}, 401))).resolves.toBe("ended");
   });
 
   it("notices another account in the same browser", async () => {
     const bo = { ...ada, id: "u2" };
-    await expect(checkAccount(ada, answer(bo))).resolves.toBe("gone");
+    await expect(checkAccount(ada, answer(bo))).resolves.toBe("other");
   });
 
   it("notices a new role", async () => {

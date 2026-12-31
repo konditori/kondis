@@ -181,6 +181,12 @@ auth_file = ${authFile}
 pool_mode = session
 server_reset_query = DISCARD ALL
 default_pool_size = ${poolSize}
+; By default PgBouncer closes a connection after 10 idle minutes, and any after an hour. The first visit after a quiet
+; spell then waited for new PostgreSQL backends, which also start with empty caches. So a few stay open for a day.
+min_pool_size = ${Math.min(5, poolSize)}
+server_lifetime = 86400
+; Firewalls between PgBouncer and PostgreSQL may forget a connection that says nothing for long.
+tcp_keepidle = 300
 max_client_conn = ${maxClients}
 ignore_startup_parameters = extra_float_digits
 ; Every request connects, so these would write two lines per request. Failed logins and other errors are still logged.

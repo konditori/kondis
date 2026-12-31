@@ -12,6 +12,7 @@ final class StrengthRepository {
     private let notifications: StrengthNotifications
     private let sync = StrengthMutex()
     private let gymSaves = StrengthMutex()
+    private static let impatient = URLSessionTransport(resourceTimeout: 5)
 
     init(dao: StrengthDao = StrengthDao(), notifications: StrengthNotifications = .shared) {
         self.dao = dao
@@ -76,35 +77,39 @@ final class StrengthRepository {
         }
     }
 
-    /// Adds an exercise to the active workout, with its last session's sets when `copy` is true. Its history
-    /// comes from the server when it is not cached; offline it is added without.
+    /// Adds an exercise to the active workout at once, with its last session's sets when `copy` is true, as far as this
+    /// phone knows them. Another session may have followed, so the server is asked each time, and its answer corrects
+    /// the sets nobody has touched by then.
     func addExercise(id: String, copy: Bool) async throws {
-        let (account, api) = try await signedIn()
-        let cached = await dao.snapshot(account)
-        guard let workout = cached.document?.workout else { return }
-        var exerciseContext = cached.catalog.contexts[id]
-        if exerciseContext == nil {
-            do {
-                exerciseContext = try await api.strengthExerciseContext(id: id)
-            } catch let error where error is HTTPError || error is URLError {
-                if isCancellation(error) { throw error }
-                logFailure("Could not load the exercise's history; adding it without", error)
-            }
-        }
+        let account = try signedInAccount()
+        guard let workoutId = await dao.snapshot(account).document?.workout.id else { return }
         let fallbackUnit = AppModel.shared.units.weightUnit
-        let context = exerciseContext
-        try await dao.transaction {
-            $0.addExercise(
-                account,
-                workoutId: workout.id,
-                exerciseId: id,
-                copy: copy,
-                exerciseContext: context,
-                fallbackUnit: fallbackUnit
-            )
+        let added = try await dao.transaction {
+            $0.addExercise(account, workoutId: workoutId, exerciseId: id, copy: copy, fallbackUnit: fallbackUnit)
         }
         await updateNotification(account)
         requestSync()
+        if let added { Task { await loadHistory(account, added) } }
+    }
+
+    /// Asks the server for the history of an exercise that was just added. Runs on its own: a gym with no signal leaves
+    /// the exercise as it was added.
+    private func loadHistory(_ account: String, _ added: AddedStrengthExercise) async {
+        do {
+            let api = try await AppModel.shared.api()
+            guard AppModel.shared.settings.accountKey == account else { return }
+            // Sets may change on the screen for a few seconds only, but empty ones can wait for the answer.
+            let asking = try !added.knowsLastSession ? api : KondisAPI(
+                root: api.root,
+                accessToken: api.accessToken,
+                externalAccessToken: api.externalAccessToken,
+                transport: Self.impatient
+            )
+            let history = try await asking.strengthExerciseContext(id: added.block.exerciseId)
+            if try await dao.transaction({ $0.correct(account, added, with: history) }) { requestSync() }
+        } catch {
+            logFailure("Could not load the exercise's history; it stays as added", error)
+        }
     }
 
     /// Applies `ops` to the cached workout `workoutId` and queues them for the server.
@@ -181,6 +186,13 @@ final class StrengthRepository {
                 throw error
             }
         }
+    }
+
+    /// Whether an edit of the active workout still has to reach the server.
+    func hasUnsent() async -> Bool {
+        guard let account = AppModel.shared.settings.accountKey,
+              let id = await dao.snapshot(account).document?.workout.id else { return false }
+        return await !dao.pending(account, id).isEmpty
     }
 
     /// Sends the active workout's queued edits, then takes the server's copy. When the server no longer has

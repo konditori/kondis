@@ -1,21 +1,30 @@
 /* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ActivityDetailDtoOutput, ActivityListResponseDtoOutput, TakeoutImportStatusDtoOutput } from '@kondis/sdk';
-import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+import {
+  test as base,
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test';
 
 type AuthState = Awaited<ReturnType<BrowserContext['storageState']>>;
 
 // Browsers send Origin on same-origin mutating requests; Playwright's API client does not.
 // SvelteKit rejects body-less POST/PUT/PATCH/DELETE without a matching Origin as CSRF.
-const sameOrigin = { headers: { origin: 'http://127.0.0.1:2396' } };
+export const origin = 'http://127.0.0.1:2396';
+export const headers = { origin };
+
 export const test = base.extend<{ imports: Set<string> }, { authState: AuthState }>({
   authState: [
     async ({ browser }, use) => {
       const page = await browser.newPage();
-      await page.goto('http://127.0.0.1:2396/login');
+      await page.goto(`${origin}/login`);
       await page.locator('input[name=email]').fill('browser@example.com');
       await page.locator('input[name=password]').fill('browser-test-password');
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-      await expect(page).toHaveURL('http://127.0.0.1:2396/');
+      await expect(page).toHaveURL(`${origin}/`);
       const state = await page.context().storageState();
       await page.close();
       await use(state);
@@ -61,7 +70,7 @@ export const test = base.extend<{ imports: Set<string> }, { authState: AuthState
       await page.goto('about:blank');
       for (const status of snapshots) {
         if (!['completed', 'failed', 'cancelled'].includes(status.status)) {
-          await page.request.post(`/api/v1/upload/strava/imports/${status.importId}/cancel`, sameOrigin);
+          await page.request.post(`/api/v1/upload/strava/imports/${status.importId}/cancel`, { headers });
         }
         await expect
           .poll(async () => {
@@ -76,7 +85,7 @@ export const test = base.extend<{ imports: Set<string> }, { authState: AuthState
           break;
         }
         for (const { id } of activities) {
-          const response = await page.request.delete(`/api/v1/activities/${id}`, sameOrigin);
+          const response = await page.request.delete(`/api/v1/activities/${id}`, { headers });
           expect(response.ok()).toBe(true);
         }
       }
@@ -85,6 +94,36 @@ export const test = base.extend<{ imports: Set<string> }, { authState: AuthState
     { auto: true },
   ],
 });
+
+export const json = async (request: Promise<APIResponse>): Promise<unknown> => {
+  const response = await request;
+  expect(response.ok(), `${response.status()} ${response.url()}`).toBe(true);
+  return response.json();
+};
+
+/**
+Registers a person, and resolves to the token of their session.
+*/
+export async function register(request: APIRequestContext, firstName: string, lastName: string) {
+  const data = { email: `${crypto.randomUUID()}@example.com`, password: 'new-person-password', firstName, lastName };
+  const session = (await json(request.post('/api/v1/auth/register', { headers, data }))) as { accessToken: string };
+  return session.accessToken;
+}
+
+export const signIn = (context: BrowserContext, accessToken: string) =>
+  context.addCookies([{ name: 'kondis_session', value: accessToken, url: origin }]);
+
+/**
+Lets the person on `follower` follow the one on `owner`, who accepts.
+*/
+export async function follow(follower: Page, owner: Page, ownerId: string) {
+  await json(follower.request.post(`/api/v1/people/${ownerId}/follow-request`, { headers }));
+  const requests = (await json(owner.request.get('/api/v1/follow-requests?direction=incoming'))) as { id: string }[];
+  // None when an earlier try got this far.
+  await Promise.all(
+    requests.map(({ id }) => json(owner.request.post(`/api/v1/follow-requests/${id}/accept`, { headers }))),
+  );
+}
 
 async function read<T>(page: Page, path: string): Promise<T> {
   const response = await page.request.get(`/api/v1${path}`);
@@ -138,38 +177,79 @@ export async function activityCount(page: Page) {
   return result.total;
 }
 
-export async function createRun(page: Pick<Page, 'request'>, name: string, startedAt: number) {
-  const response = await page.request.post('/api/v1/activities', {
-    ...sameOrigin,
+const noMetrics = {
+  elapsedTime: null,
+  movingTime: null,
+  distance: null,
+  elevationGain: null,
+  elevationLoss: null,
+  avgSpeed: null,
+  maxSpeed: null,
+  avgHr: null,
+  maxHr: null,
+  avgCadence: null,
+  maxCadence: null,
+  avgPower: null,
+  maxPower: null,
+  normalizedPower: null,
+  calories: null,
+};
+
+type NewActivity = {
+  name: string;
+  startedAt: number;
+  sport?: string;
+  metrics: Partial<Record<keyof typeof noMetrics, number>>;
+  streams?: { type: string; data: number[] }[];
+};
+
+/**
+Adds an activity without a file.
+*/
+export async function createActivity(
+  { request }: Pick<Page, 'request'>,
+  { name, startedAt, sport = 'run', metrics, streams = [] }: NewActivity,
+) {
+  const response = await request.post('/api/v1/activities', {
+    headers,
     data: {
-      sport: 'run',
+      sport,
       name,
       description: null,
       tags: [],
       startedAt: new Date(startedAt).toISOString(),
       timezoneOffsetMinutes: 0,
-      metrics: {
-        elapsedTime: 1800,
-        movingTime: 1800,
-        distance: 6000,
-        elevationGain: null,
-        elevationLoss: null,
-        avgSpeed: null,
-        maxSpeed: null,
-        avgHr: null,
-        maxHr: null,
-        avgCadence: null,
-        maxCadence: null,
-        avgPower: null,
-        maxPower: null,
-        normalizedPower: null,
-        calories: null,
-      },
-      streams: [],
+      metrics: { ...noMetrics, ...metrics },
+      streams,
       laps: [],
     },
   });
   expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()) as ActivityDetailDtoOutput;
+}
+
+export const createRun = (page: Pick<Page, 'request'>, name: string, startedAt: number) =>
+  createActivity(page, { name, startedAt, metrics: { elapsedTime: 1830, movingTime: 1800, distance: 6000 } });
+
+/**
+Uploads a GPX file and resolves to the id of its activity once that is stored.
+*/
+export async function uploadGpx(page: Page, name: string, buffer: Buffer) {
+  const response = await page.request.post('/api/v1/upload/activity', {
+    headers,
+    multipart: { file: { name, mimeType: 'application/gpx+xml', buffer } },
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+  const { uploadId } = (await response.json()) as { uploadId: string };
+  let id: string | null | undefined;
+  await expect
+    .poll(async () => {
+      const upload = await page.request.get(`/api/v1/uploads/${uploadId}`);
+      ({ activityId: id } = (await upload.json()) as { activityId?: string | null });
+      return id;
+    })
+    .toBeTruthy();
+  return id!;
 }
 
 /**

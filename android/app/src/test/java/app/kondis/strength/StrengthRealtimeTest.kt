@@ -27,6 +27,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
 
 /** What a phone asks its server for while a workout is logged, with the feed open behind it. */
 @RunWith(RobolectricTestRunner::class)
@@ -282,6 +284,56 @@ class StrengthRealtimeTest {
         server.settle()
         assertEquals(1, server.count("GET /api/v1/live-activities"))
         assertEquals(1, server.count("GET /api/v1/feed"))
+    }
+
+    @Test
+    fun `a workout that ended while the app was away loads the feed once`() {
+        open()
+        feed.setNearTop(true, "user-1")
+        server.show(false)
+        server.await("the connection to close") { server.sockets.isEmpty() }
+        ShadowSystemClock.advanceBy(Duration.ofHours(8))
+        listed = listOf("live-own")
+        server.show(true)
+        feed.setNearTop(true, "user-1")
+        server.await("the connection") { server.sockets.isNotEmpty() }
+        server.settle()
+        assertEquals(null, setsShown("live-friend"))
+        assertEquals(1, server.count("GET /api/v1/feed"))
+    }
+
+    @Test
+    fun `coming back to another screen than the feed does not load it`() {
+        open()
+        feed.setNearTop(true, "user-1")
+        feed.hide()
+        server.show(false)
+        server.await("the connection to close") { server.sockets.isEmpty() }
+        ShadowSystemClock.advanceBy(Duration.ofHours(8))
+        server.show(true)
+        server.await("the connection") { server.count("GET /api/v1/live-activities") == 1 }
+        server.settle()
+        assertEquals(0, server.count("GET /api/v1/feed"))
+    }
+
+    @Test
+    fun `a feed that could not be loaded on return is loaded once the connection is back`() {
+        open()
+        feed.setNearTop(true, "user-1")
+        server.show(false)
+        server.await("the connection to close") { server.sockets.isEmpty() }
+        ShadowSystemClock.advanceBy(Duration.ofHours(8))
+        val api = server.api
+        server.api = { method, path -> if (path == "/api/v1/feed") null else api(method, path) }
+        feed.setNearTop(true, "user-1")
+        server.await("the failure") { server.count("GET /api/v1/feed") == 1 }
+        server.settle()
+        server.api = api
+        server.show(true)
+        server.await("the feed") { server.count("GET /api/v1/feed") == 2 }
+        server.settle()
+        assertEquals(2, server.count("GET /api/v1/feed"))
+        assertEquals(null, feed.state.value.errorMessage)
     }
 
     private fun remindersAfterIdleAlarm(): Int {

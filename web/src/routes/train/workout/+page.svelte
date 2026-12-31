@@ -379,6 +379,7 @@
 {#if picking}
   <ExercisePicker
     exercises={data.exercises}
+    replacing={replacement !== undefined}
     onpick={(exercise, copy) => store.addExercise(exercise, copy, replacement)}
     onclose={() => {
       picking = false;
@@ -451,7 +452,7 @@
   }
   .name {
     overflow: hidden;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -463,7 +464,7 @@
     line-height: 1.1;
   }
   .offline {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.8125rem;
   }
   .list {
@@ -472,7 +473,7 @@
   }
   .empty {
     padding: 3rem 1rem 1rem;
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     text-align: center;
   }
   .summary {
@@ -481,7 +482,7 @@
     padding: 1rem 0.5rem;
   }
   .summary dt {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 0.8125rem;
   }
   .summary dd {
@@ -514,7 +515,7 @@
     font-weight: 600;
   }
   .paused-clock {
-    color: var(--color-kumo-subtle);
+    color: var(--text-color-kumo-subtle);
     font-size: 2.5rem;
     font-variant-numeric: tabular-nums;
   }

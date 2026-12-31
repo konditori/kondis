@@ -59,6 +59,8 @@
   let sending = $state(false);
   let saving = $state(false);
   let error = $state("");
+  let loadFailed = $state(false);
+  let loads = 0;
   const locallyAddedCommentIds = new Set<string>();
 
   function sortChronologically(items: Comment[]): Comment[] {
@@ -77,19 +79,28 @@
   }
 
   async function load() {
-    loading = true;
+    const current = ++loads;
+    const loaded = new Map<string, Comment>();
+    let cursor = "";
     try {
-      const result = await runRequest(
-        socialControllerComments(
-          { id: activityId, cursor: "", limit: 50 },
-          getSdkRequestOptions(),
-        ),
-      );
-      comments = sortChronologically(result.comments as Comment[]);
+      do {
+        const result = await runRequest(
+          socialControllerComments(
+            { id: activityId, cursor, limit: 50 },
+            getSdkRequestOptions(),
+          ),
+        );
+        if (current !== loads) return;
+        for (const comment of result.comments as Comment[])
+          loaded.set(comment.id, comment);
+        cursor = result.nextCursor ?? "";
+      } while (cursor);
+      comments = sortChronologically([...loaded.values()]);
+      loadFailed = false;
     } catch {
-      error = "Could not load comments.";
+      if (current === loads) loadFailed = true;
     } finally {
-      loading = false;
+      if (current === loads) loading = false;
     }
   }
 
@@ -112,7 +123,7 @@
       }
       upsertComment(comment);
     } catch {
-      error = "Could not add comment.";
+      error = t("could_not_post_comment");
     } finally {
       sending = false;
     }
@@ -149,7 +160,7 @@
       );
       cancelEdit();
     } catch {
-      error = "Could not edit comment.";
+      error = t("could_not_edit_comment");
     } finally {
       saving = false;
     }
@@ -167,7 +178,7 @@
       );
       comments = comments.filter((comment) => comment.id !== id);
     } catch {
-      error = "Could not delete comment.";
+      error = t("could_not_delete_comment");
     }
   }
 
@@ -211,6 +222,10 @@
   aria-label={t("comments")}
 >
   <h2 class="text-lg font-semibold">{t("comments")}</h2>
+  {#if loadFailed}<Banner
+      variant="error"
+      text={t("could_not_load_comments")}
+    />{/if}
   {#if error}<Banner variant="error" text={error} />{/if}
   <LayerCard class="max-w-3xl divide-y divide-kumo-hairline">
     {#if loading}

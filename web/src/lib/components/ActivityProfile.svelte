@@ -1,6 +1,8 @@
 <script lang="ts">
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import { elevation, METERS_PER_MILE, pace } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
+  import type { UnitSystem } from "#lib/units.ts";
   type ProfilePoint = {
     distance: number;
     time: number;
@@ -11,11 +13,13 @@
 
   let {
     points,
+    unitSystem,
     selection = null,
     pointTime = null,
     onPointHover,
   }: {
     points: ProfilePoint[];
+    unitSystem: UnitSystem;
     selection?: Selection;
     pointTime?: number | null;
     onPointHover?: (point: ProfilePoint | null) => void;
@@ -86,11 +90,19 @@
       Math.round(minAltitude + (maxAltitude - minAltitude) * ratio),
     ),
   );
-  const kilometerLines = $derived(
-    Array.from({ length: Math.floor(maxDistance / 1000) }, (_, index) => ({
-      kilometer: index + 1,
-      distance: (index + 1) * 1000,
-    })),
+  const distanceUnit = $derived(
+    unitSystem === "metric"
+      ? { name: "km", meters: 1000 }
+      : { name: "mi", meters: METERS_PER_MILE },
+  );
+  const distanceLines = $derived(
+    Array.from(
+      { length: Math.floor(maxDistance / distanceUnit.meters) },
+      (_, index) => ({
+        label: index + 1,
+        distance: (index + 1) * distanceUnit.meters,
+      }),
+    ),
   );
   let hoveredPoint = $state<ProfilePoint | null>(null);
   let cursorX = $state<number | null>(null);
@@ -119,21 +131,15 @@
       ? validPoints[Math.max(validPoints.indexOf(displayedPoint) - 1, 0)]
       : null,
   );
-  const pointPace = $derived(
+  const pointSpeed = $derived(
     displayedPoint &&
       previousPoint &&
       displayedPoint.distance > previousPoint.distance &&
       displayedPoint.time > previousPoint.time
-      ? (displayedPoint.time - previousPoint.time) /
-          ((displayedPoint.distance - previousPoint.distance) / 1000)
+      ? (displayedPoint.distance - previousPoint.distance) /
+          (displayedPoint.time - previousPoint.time)
       : null,
   );
-  const paceText = (seconds: number | null) => {
-    if (seconds == null || !Number.isFinite(seconds)) return "—";
-    return `${Math.floor(seconds / 60)}:${Math.round(seconds % 60)
-      .toString()
-      .padStart(2, "0")} /km`;
-  };
 
   function handleGraphMove(event: PointerEvent) {
     const svg = event.currentTarget as SVGSVGElement;
@@ -200,22 +206,22 @@
           class="profile-axis"
           x={padding.left - 9}
           y={y(tick) + 4}
-          text-anchor="end">{tick} m</text
+          text-anchor="end">{elevation(tick, unitSystem)}</text
         >
       {/each}
-      {#each kilometerLines as line}
+      {#each distanceLines as line}
         <line
-          class="profile-kilometer-grid"
+          class="profile-distance-grid"
           x1={x(line.distance)}
           x2={x(line.distance)}
           y1={padding.top}
           y2={padding.top + chartHeight}
         />
         <text
-          class="profile-kilometer-label"
+          class="profile-distance-label"
           x={x(line.distance)}
           y={height - 8}
-          text-anchor="middle">{line.kilometer}</text
+          text-anchor="middle">{line.label}</text
         >
       {/each}
       {#if selectionStart && selectionEnd}
@@ -265,21 +271,22 @@
             ><tspan class="profile-tooltip-label"
               >{t("dist_label")}
             </tspan><tspan class="profile-tooltip-value"
-              >{(displayedPoint.distance / 1000).toFixed(2)} km</tspan
+              >{(displayedPoint.distance / distanceUnit.meters).toFixed(2)}
+              {distanceUnit.name}</tspan
             ></text
           >
           <text x="10" y="37"
             ><tspan class="profile-tooltip-label"
               >{t("elev_label")}
             </tspan><tspan class="profile-tooltip-value"
-              >{Math.round(displayedPoint.altitude)} m</tspan
+              >{elevation(displayedPoint.altitude, unitSystem)}</tspan
             ></text
           >
           <text x="10" y="55"
             ><tspan class="profile-tooltip-label"
               >{t("pace_label")}
             </tspan><tspan class="profile-tooltip-value"
-              >{paceText(pointPace)}</tspan
+              >{pace(pointSpeed, unitSystem).replace(" min/", " /")}</tspan
             ></text
           >
           {#if displayedPoint.heartRate != null}<text x="10" y="73"
@@ -299,14 +306,14 @@
         y2={padding.top + chartHeight}
       />
       <text class="profile-distance-label" x={padding.left} y={height - 8}
-        >0 km</text
+        >0 {distanceUnit.name}</text
       >
     </svg>
   {:else}
     <div
       class="grid min-h-64 place-items-center text-center text-base text-kumo-subtle"
     >
-      No elevation samples available for this activity.
+      {t("no_elevation_samples")}
     </div>
   {/if}
 </LayerCard>
@@ -322,13 +329,12 @@
     font-variant-numeric: tabular-nums;
   }
   .profile-grid,
-  .profile-kilometer-grid {
+  .profile-distance-grid {
     stroke: var(--border);
     stroke-dasharray: 3 5;
   }
   .profile-axis,
-  .profile-distance-label,
-  .profile-kilometer-label {
+  .profile-distance-label {
     fill: var(--text-muted);
     font-size: 11px;
   }

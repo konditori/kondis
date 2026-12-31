@@ -32,6 +32,7 @@ import {
   createWorkerImageProcessor,
   type ImageProcessorBinding,
 } from 'src/repositories/cloudflare/worker-image-processor';
+import { createWorkerStravaFetch, type StravaBinding } from 'src/repositories/cloudflare/worker-strava';
 import {
   createWorkerVideoProcessor,
   type VideoProcessorBinding,
@@ -89,6 +90,8 @@ export type WorkerBindings = WorkerDatabaseBindings & {
   IMAGE_PROCESSOR?: ImageProcessorBinding;
   // The self-hosted server's ffmpeg helper, when it has one.
   VIDEO_PROCESSOR?: VideoProcessorBinding;
+  // The self-hosted server's way to Strava. It may not reach the internet with a plain fetch.
+  STRAVA?: StravaBinding;
   KONDIS_TRUST_PROXY_HEADERS?: string;
   KONDIS_WEB_PROXY_SECRET?: string;
   KONDIS_SETUP_TOKEN?: string;
@@ -176,13 +179,16 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   };
   const authCredentialRepository = new SessionRepository(database);
   const userRepository = new UserRepository(database);
-  const config = new EnvConfigRepository({
-    KONDIS_DEMO_MODE: toConfigValue(env.KONDIS_DEMO_MODE),
-    KONDIS_REGISTRATION_ENABLED: toConfigValue(env.KONDIS_REGISTRATION_ENABLED),
-    KONDIS_SETUP_TOKEN: env.KONDIS_SETUP_TOKEN,
-    KONDIS_TRUST_PROXY_HEADERS: env.KONDIS_TRUST_PROXY_HEADERS ?? (selfHosted ? 'false' : 'true'),
-    KONDIS_WEB_PROXY_SECRET: env.KONDIS_WEB_PROXY_SECRET,
-  });
+  const config = new EnvConfigRepository(
+    {
+      KONDIS_DEMO_MODE: toConfigValue(env.KONDIS_DEMO_MODE),
+      KONDIS_REGISTRATION_ENABLED: toConfigValue(env.KONDIS_REGISTRATION_ENABLED),
+      KONDIS_SETUP_TOKEN: env.KONDIS_SETUP_TOKEN,
+      KONDIS_TRUST_PROXY_HEADERS: env.KONDIS_TRUST_PROXY_HEADERS ?? (selfHosted ? 'false' : 'true'),
+      KONDIS_WEB_PROXY_SECRET: env.KONDIS_WEB_PROXY_SECRET,
+    },
+    !selfHosted,
+  );
   const cloudNodeProcessorEnabled =
     env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED === true || env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED === 'true';
   const queueBindingsConfigured = Boolean(
@@ -256,9 +262,10 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   const liveActivityService = promiseService(new LiveService(serviceDeps));
   const strength = new StrengthService(serviceDeps, new StrengthRepository(database), new StrengthProgressRepository());
   const strengthService = promiseService(strength);
+  const stravaRepository = new StravaRepository(env.STRAVA && createWorkerStravaFetch(env.STRAVA));
   // Strava exports read the activity's original file, and data exports write their parts to storage.
   const strava = storage
-    ? new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository())
+    ? new StravaService(serviceDeps, new StravaConnectionRepository(database), stravaRepository)
     : undefined;
   const exports = storage ? new ExportService(serviceDeps, new ExportRepository(database)) : undefined;
   const images = env.IMAGE_PROCESSOR && createWorkerImageProcessor(env.IMAGE_PROCESSOR);

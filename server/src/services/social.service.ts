@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { ActivityCommentEvent } from 'src/contracts/realtime.repository';
 import { BadRequestError, NotFoundError, type AppError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
-import { publicMediaUrl } from 'src/utils/media';
+import { avatarUrl } from 'src/utils/avatar';
 
 export class SocialService extends BaseService {
   people(viewerId: string, query?: string) {
@@ -38,12 +38,11 @@ export class SocialService extends BaseService {
       if (!(yield* this.socialRepository.getUser(targetId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
-      const before = yield* this.socialRepository.relation(viewerId, targetId);
-      const relation = yield* this.socialRepository.sendRequest(viewerId, targetId);
+      const { relation, sent } = yield* this.socialRepository.sendRequest(viewerId, targetId);
       if (relation.blockedByViewer || relation.blockedViewer) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
-      if (!before.outgoingRequest && relation.outgoingRequest) {
+      if (sent) {
         yield* this.notify(targetId, viewerId, 'follow_request', null);
       }
       return relation;
@@ -93,7 +92,7 @@ export class SocialService extends BaseService {
           id: row.user_id,
           firstName: row.first_name,
           lastName: row.last_name,
-          avatarUrl: this.avatarUrl(row.user_id, row.avatar_path),
+          avatarUrl: avatarUrl(row.user_id, row.avatar_path, this.mediaBaseUrl),
         },
       }));
     });
@@ -159,7 +158,7 @@ export class SocialService extends BaseService {
             id: row.user_id,
             firstName: row.first_name,
             lastName: row.last_name,
-            avatarUrl: this.avatarUrl(row.user_id, row.avatar_path),
+            avatarUrl: avatarUrl(row.user_id, row.avatar_path, this.mediaBaseUrl),
           },
         })),
         nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null,
@@ -240,7 +239,7 @@ export class SocialService extends BaseService {
         id: user.id,
         firstName: user.first_name,
         lastName: user.last_name,
-        avatarUrl: this.avatarUrl(user.id, user.avatar_path),
+        avatarUrl: avatarUrl(user.id, user.avatar_path, this.mediaBaseUrl),
       }));
     });
   }
@@ -266,7 +265,7 @@ export class SocialService extends BaseService {
             id: row.actor_id,
             firstName: row.first_name,
             lastName: row.last_name,
-            avatarUrl: this.avatarUrl(row.actor_id, row.avatar_path),
+            avatarUrl: avatarUrl(row.actor_id, row.avatar_path, this.mediaBaseUrl),
           },
         })),
         unreadCount,
@@ -307,9 +306,5 @@ export class SocialService extends BaseService {
         activityId: row.activity_id,
       });
     });
-  }
-
-  private avatarUrl(userId: string, path: string | null): string | null {
-    return path ? publicMediaUrl(this.mediaBaseUrl, path, `/api/v1/users/${userId}/avatar`) : null;
   }
 }

@@ -1,7 +1,5 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
-
-const headers = { origin: 'http://127.0.0.1:2396' };
+import { expect, test, uploadGpx } from '../../browser/fixtures';
 
 /**
 A run of a kilometre along a meridian of its own. The same day gives the same route.
@@ -16,26 +14,7 @@ function gpx(hour: number) {
   );
 }
 
-/**
-Uploads a run and resolves to its id once it is stored.
-*/
-async function uploadRun(page: Page, hour: number) {
-  const response = await page.request.post('/api/v1/upload/activity', {
-    headers,
-    multipart: { file: { name: `matched-${hour}.gpx`, mimeType: 'application/gpx+xml', buffer: gpx(hour) } },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-  const { uploadId } = (await response.json()) as { uploadId: string };
-  let id: string | null | undefined;
-  await expect
-    .poll(async () => {
-      const upload = await page.request.get(`/api/v1/uploads/${uploadId}`);
-      ({ activityId: id } = (await upload.json()) as { activityId?: string | null });
-      return id;
-    })
-    .toBeTruthy();
-  return id!;
-}
+const uploadRun = (page: Page, hour: number) => uploadGpx(page, `matched-${hour}.gpx`, gpx(hour));
 
 const matchedOnServer = async (page: Page, id: string) => {
   const response = await page.request.get(`/api/v1/activities/${id}`);
@@ -66,13 +45,16 @@ async function openUnmatched(page: Page) {
       body: body.replace(String.raw`\"matchedRouteCount\":2`, String.raw`\"matchedRouteCount\":null`),
     });
   });
-  await page.route(`**/api/v1/activities/${id}`, async (route) => {
+  const isActivity = (url: URL) => url.pathname === `/api/v1/activities/${id}`;
+  await page.route(isActivity, async (route) => {
     if (route.request().method() !== 'GET') {
       return route.continue();
     }
     server.asked++;
     const response = await route.fetch();
     const body = await response.text();
+    // The page has the graphs, by far the largest part, and asks for the rest only.
+    expect.soft(JSON.parse(body).analysis).toBeNull();
     await route.fulfill({
       response,
       body: server.matched ? body : body.replace('"matchedRouteCount":2', '"matchedRouteCount":null'),
@@ -82,6 +64,7 @@ async function openUnmatched(page: Page) {
   await page.goto('/');
   await expect.poll(() => socket).toBeTruthy();
   await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
   await page.locator(`.activity-card a[href="/activities/${id}"]`).first().click();
   await expect(page.getByRole('table', { name: 'Activity kilometre splits' })).toBeVisible();
   const card = page.getByRole('heading', { name: /^2 activities on this route$/i });

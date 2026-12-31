@@ -185,12 +185,24 @@ public struct LogMonth: Hashable, Sendable {
 
 /// Groups activities by their local month. Months keep the order they first appear in, so newest first.
 public func groupByLocalMonth(_ activities: [Activity], fallbackZone: TimeZone = .current) -> [LogMonth] {
-    var order: [YearMonth] = []
-    var months: [YearMonth: [Activity]] = [:]
-    for activity in activities {
-        guard let month = activity.localStart(fallbackZone: fallbackZone)?.yearMonth else { continue }
-        if months[month] == nil { order.append(month) }
-        months[month, default: []].append(activity)
+    var months: [LogMonth] = []
+    months.append(activities) { $0.localStart(fallbackZone: fallbackZone)?.yearMonth }
+    return months
+}
+
+extension [LogMonth] {
+    /// Adds the activities that follow those already here, without grouping these again. One without a [month] is
+    /// left out.
+    mutating func append(_ activities: [Activity], month: (Activity) -> YearMonth?) {
+        var places = Dictionary(uniqueKeysWithValues: enumerated().map { ($1.month, $0) })
+        for activity in activities {
+            guard let month = month(activity) else { continue }
+            if let place = places[month] {
+                self[place].activities.append(activity)
+            } else {
+                places[month] = count
+                append(LogMonth(month: month, activities: [activity]))
+            }
+        }
     }
-    return order.map { LogMonth(month: $0, activities: months[$0] ?? []) }
 }

@@ -1,33 +1,28 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import { expect, test } from '../../browser/fixtures';
+import { expect, headers, register, signIn, test } from '../../browser/fixtures';
 
-const origin = 'http://127.0.0.1:2396';
-const headers = { origin };
 const isList = (url: URL | string) => new URL(url).pathname === '/api/v1/notifications';
 
 // These tests register accounts of their own. The list of the shared account depends on the tests that ran before, and a
 // follow request left there would show up in others.
 test.use({ storageState: { cookies: [], origins: [] } });
 
-async function register(request: APIRequestContext, firstName: string) {
-  const response = await request.post('/api/v1/auth/register', {
-    headers,
-    data: {
-      email: `notifications-${crypto.randomUUID()}@example.com`,
-      password: 'notifications-test-password',
-      firstName,
-      lastName: 'Notified',
-    },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-  const { accessToken } = (await response.json()) as { accessToken: string };
-  return accessToken;
-}
-
 test.beforeEach(async ({ context, request }) => {
-  const token = await register(request, 'Olga');
-  await context.addCookies([{ name: 'kondis_session', value: token, url: origin }]);
+  await signIn(context, await register(request, 'Olga', 'Notified'));
 });
+
+/**
+Lets a new person, Fia, ask to follow the one on the page.
+*/
+async function askToFollow(page: Page, request: APIRequestContext) {
+  const me = await page.request.get('/api/v1/auth/me');
+  const { id } = (await me.json()) as { id: string };
+  const token = await register(request, 'Fia', 'Notified');
+  const asked = await request.post(`/api/v1/people/${id}/follow-request`, {
+    headers: { ...headers, authorization: `Bearer ${token}` },
+  });
+  expect(asked.ok(), await asked.text()).toBe(true);
+}
 
 /**
 Opens a page and counts the finished requests for notifications from then on.
@@ -71,13 +66,7 @@ test('loads the notifications once per opening and once per event', async ({ pag
   await expect(empty).toBeVisible();
   await expectLoads(page, loads, 2);
 
-  const me = await page.request.get('/api/v1/auth/me');
-  const { id } = (await me.json()) as { id: string };
-  const token = await register(request, 'Fia');
-  const asked = await request.post(`/api/v1/people/${id}/follow-request`, {
-    headers: { ...headers, authorization: `Bearer ${token}` },
-  });
-  expect(asked.ok(), await asked.text()).toBe(true);
+  await askToFollow(page, request);
   await expect(page.getByText('Fia Notified sent you a follow request.')).toBeVisible();
   await expectLoads(page, loads, 3);
 });
@@ -100,4 +89,19 @@ test('does not call a list that failed to load empty', async ({ page }) => {
   await bell.click();
   await expect(empty).toBeVisible();
   await expect(failed).toBeHidden();
+});
+
+test('shows all notifications and keeps the badge when they cannot be marked as read', async ({ page, request }) => {
+  await askToFollow(page, request);
+  await page.route('**/api/v1/notifications/read', (route) =>
+    route.fulfill({ status: 503, json: { message: 'unavailable' } }),
+  );
+  await openPage(page);
+  const bell = page.getByRole('button', { name: 'Open notifications' });
+
+  await bell.click();
+  await page.getByRole('link', { name: 'View all' }).click();
+  await expect(page).toHaveURL('/notifications');
+  await expect(page.getByRole('main').getByText('Fia Notified sent you a follow request.')).toBeVisible();
+  await expect(bell).toHaveText('1');
 });

@@ -157,14 +157,8 @@ test('empty manifest completes without getting stuck', async ({ page }, info) =>
 
 // Holds every archive chunk before it reaches the API until released, then drops it.
 function gateArchive() {
-  let release!: () => void;
-  let reached!: () => void;
-  const held = new Promise<void>((resolve) => {
-    reached = resolve;
-  });
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: reached } = Promise.withResolvers<void>();
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
   const handler = async (route: Route) => {
     reached();
     await released;
@@ -256,7 +250,7 @@ test('the import carries on after leaving the page', async ({ page }, info) => {
 });
 
 test('larger import remains responsive @scale', async ({ page }, info) => {
-  test.skip(!process.env.KONDIS_E2E_SCALE, 'Scheduled or opt-in scale coverage');
+  test.skip(!process.env.KONDIS_E2E_SCALE, 'Slow: set KONDIS_E2E_SCALE=1 to run it');
   test.setTimeout(180_000);
   const id = await importTakeout(page, await makeTakeout(info.outputPath('large.zip'), { extraActivities: 100 }));
   const stop = page.getByRole('button', { name: /^Stop (upload|import)$/ });

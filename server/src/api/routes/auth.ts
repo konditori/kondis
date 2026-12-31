@@ -21,7 +21,7 @@ import {
 import { UserRole } from 'src/enum';
 import { ForbiddenError } from 'src/errors';
 import type { AuthService } from 'src/services/auth.service';
-import { publicMediaUrl } from 'src/utils/media';
+import { avatarUrl } from 'src/utils/avatar';
 import { requestClientId } from 'src/utils/request-client-id';
 
 export type AuthRouteService = Pick<
@@ -236,9 +236,7 @@ export const registerAuthSessionRoutes = (
         firstName: user.firstName,
         lastName: user.lastName,
         role: user.role,
-        avatarUrl: user.avatarPath
-          ? publicMediaUrl(mediaBaseUrl, user.avatarPath, `/api/v1/users/${user.id}/avatar`)
-          : null,
+        avatarUrl: avatarUrl(user.id, user.avatarPath, mediaBaseUrl),
         unitSystem: user.unitSystem,
       },
       200,
@@ -253,7 +251,7 @@ export const registerAuthSessionRoutes = (
 export const registerAuthRoutes = (
   app: OpenAPIHono<ApiEnv>,
   service: AuthRouteService,
-  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'webProxySecret'>,
+  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'runsOnCloudflare' | 'webProxySecret'>,
   options: { includeEventTickets?: boolean; mediaBaseUrl?: string; demoMode?: boolean } = {},
 ): void => {
   registerAuthSessionRoutes(app, service, options.mediaBaseUrl);
@@ -275,10 +273,7 @@ export const registerAuthRoutes = (
   app.openapi(verifySetupRoute, async (context) => {
     const value = context.req.valid('json');
     return context.json(
-      await service.verifySetupToken(
-        value.setupToken,
-        requestClientId(context, config.trustProxyHeaders, config.webProxySecret),
-      ),
+      await service.verifySetupToken(value.setupToken, requestClientId(context, config)),
       201,
     ) as never;
   });
@@ -289,11 +284,7 @@ export const registerAuthRoutes = (
   app.openapi(loginRoute, async (context) => {
     const value = context.req.valid('json');
     return context.json(
-      await service.login(
-        value.email,
-        value.password,
-        requestClientId(context, config.trustProxyHeaders, config.webProxySecret),
-      ),
+      await service.login(value.email, value.password, requestClientId(context, config)),
       201,
     ) as never;
   });
@@ -305,7 +296,7 @@ export const registerAuthRoutes = (
         value.firstName,
         value.lastName,
         value.password,
-        requestClientId(context, config.trustProxyHeaders, config.webProxySecret),
+        requestClientId(context, config),
       ),
       201,
     ) as never;

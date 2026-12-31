@@ -2,7 +2,6 @@
   import { runRequest } from "#lib/effect.ts";
 
   import {
-    ClipboardPenLine,
     Bell,
     FileUp,
     LogOut,
@@ -116,21 +115,19 @@
 
   async function markNotificationRead() {
     if (notificationCount === 0) return;
+    try {
+      await runRequest(
+        socialControllerMarkNotificationsRead(getSdkRequestOptions()),
+      );
+    } catch {
+      // They stay unread, and the next click tries again.
+      return;
+    }
     notificationCount = 0;
     const readAt = new Date().toISOString();
     notifications =
       notifications?.map((notification) => ({ ...notification, readAt })) ??
       null;
-    await runRequest(
-      socialControllerMarkNotificationsRead(getSdkRequestOptions()),
-    );
-  }
-
-  async function viewAllNotifications(event: MouseEvent) {
-    event.preventDefault();
-    await markNotificationRead();
-    closeNotifications();
-    await goto("/notifications");
   }
 
   async function loadNotifications() {
@@ -203,10 +200,18 @@
     window.dispatchEvent(new CustomEvent("kondis:search", { detail: search }));
   }
 
+  function submitSearch(event: SubmitEvent) {
+    event.preventDefault();
+    // Only the feed searches while the user types.
+    if (page.url.pathname === "/") updateSearch();
+    else if (search.trim())
+      void goto(`/?search=${encodeURIComponent(search.trim())}`);
+  }
+
   function clearSearch() {
     search = "";
     window.dispatchEvent(new CustomEvent("kondis:search", { detail: "" }));
-    if (page.url.search) {
+    if (page.url.searchParams.has("search")) {
       void goto("/", { replace: true }).then(() => {
         searchOpen = true;
         requestAnimationFrame(focusSearch);
@@ -252,10 +257,7 @@
       action="/"
       method="GET"
       role="search"
-      onsubmit={(event) => {
-        event.preventDefault();
-        updateSearch();
-      }}
+      onsubmit={submitSearch}
     >
       <InputGroup class="bg-kumo-base">
         <InputGroup.Addon><Search /></InputGroup.Addon>
@@ -321,7 +323,7 @@
         <a
           class="text-base font-medium text-kumo-link hover:underline"
           href="/notifications"
-          onclick={viewAllNotifications}>{t("view_all")}</a
+          onclick={closeNotifications}>{t("view_all")}</a
         >
       </div>
       {#if notificationsLoading && !notifications}
@@ -390,9 +392,6 @@
       <DropdownMenu.Content side="bottom" align="end" class="min-w-52">
         <DropdownMenu.Item icon={FileUp} onSelect={onUpload}
           >{t("upload_activity")}</DropdownMenu.Item
-        >
-        <DropdownMenu.Item icon={ClipboardPenLine}
-          >{t("add_manual_entry")}</DropdownMenu.Item
         >
       </DropdownMenu.Content>
     </DropdownMenu>

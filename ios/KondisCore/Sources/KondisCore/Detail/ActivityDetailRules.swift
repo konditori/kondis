@@ -2,17 +2,8 @@ import Foundation
 
 /// What the activity detail screen shows and allows, as the Android client's ActivityDetailScreen decides it.
 public enum ActivityDetailRules {
-    /// Recordings saved on the device and not yet uploaded carry ids with this prefix. They cannot be edited,
-    /// liked or discussed until they sync.
-    public static let localActivityIdPrefix = "local-"
-
-    public static func isQueuedForSync(_ id: String) -> Bool { id.hasPrefix(localActivityIdPrefix) }
-
     /// Rides show speed and their best efforts come from the ride rankings; everything else counts as a run.
     public static func isCycling(_ sport: String) -> Bool { sport.contains("ride") || sport.contains("bike") }
-
-    /// Runs show pace in the stat strip; other sports show average speed.
-    public static func isRun(_ sport: String) -> Bool { sport.contains("run") }
 
     /// The sport the best-effort history of [sport] is ranked under.
     public static func bestEffortSport(for sport: String) -> String { isCycling(sport) ? "ride" : "run" }

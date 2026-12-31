@@ -25,6 +25,8 @@ A request goes through only when the credential holds every scope the operation 
 
 Reading coordinates or where an activity took place also takes `location:read`. Write endpoints don't ask for it. When the credential lacks it, they return the activity or workout with `location` set to `null`.
 
+The original file of a photo or video can hold the coordinates its camera wrote, so it needs `location:read` too. Without that scope, `original` is `null` wherever photos and videos are returned, and `GET /activity-images/{imageId}/original` gets a `403`. The `thumbnail`, `preview` and `video` variants carry no coordinates and need only `photos:read`.
+
 | Scope | Lets the app | Operations |
 | --- | --- | --- |
 | `profile:read` | Read the person's profile and avatars | `GET /auth/me`, `GET /users/{id}/avatar` |
@@ -32,9 +34,9 @@ Reading coordinates or where an activity took place also takes `location:read`. 
 | `activities:read` | Read activities and tags | `GET /activities` and `GET /activities/{id}` (with `location:read`), `GET /activities/tags` |
 | `activities:write` | Create and edit activities | `POST /activities`, `PUT /activities/{id}` |
 | `activities:delete` | Delete activities | `DELETE /activities/{id}` |
-| `location:read` | Read GPS tracks and activity locations | Needed with the resource's own scope on every read that returns coordinates |
+| `location:read` | Read GPS tracks and activity locations | Needed with the resource's own scope on every read that returns coordinates, and for the originals of photos and videos |
 | `records:read` | Read best efforts and matched routes | `GET /activities/best-efforts`, `GET /activities/best-efforts/{sport}/{type}`, `GET /activities/{id}/matched-routes` (with `location:read`) |
-| `photos:read` | Read activity photos and videos | `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}`, `GET /activities/{activityId}/videos/{videoId}` |
+| `photos:read` | Read activity photos and videos | `GET /activities/{id}/images`, `GET /activity-images/{imageId}/{variant}` (the `original` variant with `location:read`), `GET /activities/{id}/videos`, `GET /activities/{activityId}/videos/{videoId}` |
 | `photos:write` | Add, edit and remove activity photos and videos | `POST /activities/{id}/images`, `PATCH` and `DELETE /activities/{activityId}/images/{imageId}`, `POST /activities/{id}/videos`, `PUT /activities/{activityId}/videos/{videoId}/upload` |
 | `activities:import` | Upload activity files and follow their progress | `POST /upload/activity`, `GET /uploads`, `GET /uploads/{uploadId}` |
 | `workouts:read` | Read strength workouts | `GET /strength/workouts`, `GET /strength/workouts/{id}/live`; `GET /strength/workouts/active` and `GET /strength/workouts/{id}` with `location:read` |
@@ -73,7 +75,7 @@ All other endpoints accept signed-in sessions only. That covers sign-in, session
 
 An API key is the simplest option when the person runs the app themselves. They create one under **Settings → Connected apps → Create an API key**, pick its scopes and set it to expire after 7 days, 30 days, 90 days (the default), 1 year or any number of days up to 365. Kondis shows the key once, and the person pastes it into your app's settings.
 
-A key can also be limited to up to 20 IP addresses or CIDR ranges, such as `203.0.113.7` or `2001:db8::/32`. Requests from anywhere else get a `403`. Kondis has to know the caller's address for this to work: behind a reverse proxy, set `KONDIS_TRUST_PROXY_HEADERS=true` so it reads `CF-Connecting-IP` or `X-Forwarded-For`. When it can't tell the address, a limited key is refused.
+A key can also be limited to up to 20 IP addresses or CIDR ranges, such as `203.0.113.7` or `2001:db8::/32`. Requests from anywhere else get a `403`. Kondis has to know the caller's address for this to work: behind a reverse proxy, set `KONDIS_TRUST_PROXY_HEADERS=true` so it reads the address the proxy wrote last in `X-Forwarded-For` (see [client addresses](https://docs.kondis.org/install/installation#client-addresses)). On Cloudflare Workers it reads `CF-Connecting-IP`, with no setting needed. When it can't tell the address, a limited key is refused.
 
 A key works on both the REST API and the [MCP endpoint](./mcp).
 

@@ -98,6 +98,11 @@ const run = async (): Promise<void> => {
   const api = startRole(WorkerType.API) as ChildProcess;
   const apiExit = exitResult(api);
   await waitForApi(api);
+  if (stopping) {
+    // The signal came during the last check, and nothing would tell a worker started now to stop.
+    process.exitCode = await apiExit;
+    return;
+  }
 
   const worker = startRole(WorkerType.WORKER);
   const workerExit = exitResult(worker);
