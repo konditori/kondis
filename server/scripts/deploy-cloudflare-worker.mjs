@@ -25,11 +25,6 @@ const nodeProcessorSetting = process.env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED;
 if (nodeProcessorSetting && !['false', 'true'].includes(nodeProcessorSetting)) {
   throw new Error('KONDIS_CLOUD_NODE_PROCESSOR_ENABLED must be true or false when set');
 }
-const demoModeSetting = process.env.KONDIS_DEMO_MODE ?? 'false';
-if (!['false', 'true'].includes(demoModeSetting)) {
-  throw new Error('KONDIS_DEMO_MODE must be false or true when set');
-}
-const demoMode = demoModeSetting === 'true';
 
 const serverDir = resolve(import.meta.dirname, '..');
 const baseConfig = parseJsonc(await readFile(resolve(serverDir, 'wrangler.jsonc'), 'utf8'));
@@ -38,10 +33,7 @@ const environmentConfig = generateCloudflareConfig({
   environment,
   hyperdriveId,
   nodeProcessorEnabled: nodeProcessorSetting === 'true',
-  demoMode,
 });
-const executorConfig = demoMode ? undefined : generateQueueExecutorConfig({ baseConfig, environment, hyperdriveId });
-if (executorConfig) {
-  await runCf(['deploy'], { cwd: await writeCfProject(executorConfig, serverDir) });
-}
+const executorConfig = generateQueueExecutorConfig({ baseConfig, environment, hyperdriveId });
+await runCf(['deploy'], { cwd: await writeCfProject(executorConfig, serverDir) });
 await runCf(['deploy'], { cwd: await writeCfProject(environmentConfig, serverDir) });

@@ -2,6 +2,7 @@ import { Uint8ArrayReader } from '@zip.js/zip.js';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { WorkoutWithContextDto } from 'src/dtos/strength.dto';
 import { type PromiseService } from 'src/effect';
 import {
   ActivityType,
@@ -37,6 +38,8 @@ const exerciseId = async (db: KondisDatabase, key: string) => {
   const row = await db.selectFrom('exercise').select('id').where('key', '=', key).executeTakeFirstOrThrow();
   return row.id;
 };
+
+type WorkoutSet = WorkoutWithContextDto['workout']['blocks'][number]['sets'][number];
 
 const setOp = (blockId: string, position: number, weightKg: number, reps: number, completedAt: string | null) => ({
   opId: crypto.randomUUID(),
@@ -1225,6 +1228,149 @@ describe(StrengthService.name, () => {
     await sut.handleRecordsRecompute({ userId: user.id });
     expect(await storedRecords(db)).toEqual(after);
   });
+
+  it('searches the records of only the lifts an edit changes, unless the records were not current', async () => {
+    // The records are not searched again by a job.
+    vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockResolvedValue();
+    const user = await factory.newUser();
+    const row = await exerciseId(db, 'barbell_row');
+    await train(user.id, 0, [
+      [squat, 100, 5],
+      [bench, 60, 5],
+      [row, 50, 5],
+    ]);
+    const [{ id }] = await db.selectFrom('strength_workout').select('id').execute();
+    const search = vi.spyOn(StrengthRepository.prototype, 'listFinishedLifts');
+    let minute = 100;
+    const edit = async (changes: (set: WorkoutSet) => Partial<WorkoutSet>) => {
+      const { workout } = await sut.get(user.id, id);
+      const block = workout.blocks.find(({ exerciseId }) => exerciseId === bench)!;
+      const [set] = block.sets;
+      search.mockClear();
+      const { workout: edited } = await sut.editFinished(user.id, id, {
+        revision: workout.revision,
+        name: workout.name,
+        notes: null,
+        ops: [
+          {
+            ...set,
+            ...changes(set),
+            type: 'set.upsert',
+            opId: crypto.randomUUID(),
+            at: at(++minute),
+            blockId: block.id,
+          },
+        ],
+      });
+      return { searched: search.mock.calls.map((call) => call[2]?.toSorted()), edited };
+    };
+
+    await expect(edit(({ weightKg }) => ({ weightKg: weightKg! + 5 }))).resolves.toMatchObject({ searched: [[bench]] });
+    // A warm-up holds no record. The workout still says how many the other lifts hold.
+    await edit(() => ({ kind: 'warmup' }));
+    await expect(edit(() => ({ weightKg: 40 }))).resolves.toMatchObject({
+      searched: [],
+      edited: { summary: { recordCount: 4 } },
+    });
+
+    await db.deleteFrom('strength_record_state').execute();
+    await expect(edit(() => ({ weightKg: 45 }))).resolves.toMatchObject({ searched: [[squat, bench, row].toSorted()] });
+  });
+
+  it.each([5, 11, 29])(
+    'leaves the same records after each random edit as a search of every lift (seed %i)',
+    { timeout: 120_000 },
+    async (start) => {
+      // The records are searched again when the test says so.
+      vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockResolvedValue();
+      const user = await factory.newUser();
+      const lifts = [squat, bench, await exerciseId(db, 'barbell_row'), await exerciseId(db, 'barbell_deadlift')];
+      let seed = start;
+      const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+      const pick = <T>(values: readonly T[]) => values[next(values.length)]!;
+      for (let index = 0; index < 5; index++) {
+        // One lift is done twice in each workout.
+        await train(
+          user.id,
+          index * 60,
+          [...lifts, pick(lifts)].map((exercise) => [exercise, 60 + 5 * next(6), 1 + next(8)]),
+        );
+      }
+      const workouts = await db.selectFrom('strength_workout').select('id').orderBy('id').execute();
+      const stored = async () => {
+        const records = await storedRecords(db);
+        const counts = await db
+          .selectFrom('strength_workout')
+          .select(['id', sql<number>`(summary ->> 'recordCount')::integer`.as('records')])
+          .orderBy('id')
+          .execute();
+        // A record that is written again gets a new id.
+        return { counts, records: records.map(({ id: _, ...record }) => record) };
+      };
+
+      let clock = 1000;
+      const op = () => ({ opId: crypto.randomUUID(), at: at(++clock) });
+      let changes = 0;
+      for (let step = 0; step < 40; step++) {
+        const { workout } = await sut.get(user.id, pick(workouts).id);
+        const block = pick(workout.blocks);
+        const other = pick(workout.blocks);
+        const set = block.sets.length > 0 ? pick(block.sets) : undefined;
+        const upsertBlock = (values: Partial<typeof block>) => {
+          const { sets: _, ...rest } = { ...block, ...values };
+          return { ...op(), ...rest, type: 'block.upsert' as const };
+        };
+        const upsertSet = (values: Partial<WorkoutSet> & { blockId?: string }) =>
+          set ? [{ ...op(), ...set, blockId: block.id, ...values, type: 'set.upsert' as const }] : [];
+        const added = crypto.randomUUID();
+        const edits: Record<string, () => Parameters<typeof sut.editFinished>[2]['ops']> = {
+          weight: () => upsertSet({ weightKg: pick([0, 60, 62.5, 75, 85, 90, 120]) }),
+          reps: () => upsertSet({ reps: 1 + next(12) }),
+          kind: () => upsertSet({ kind: pick(['working', 'warmup', 'drop']) }),
+          failed: () => upsertSet({ failed: next(2) === 0 }),
+          effort: () => upsertSet({ rpe: 6 + next(4) }),
+          time: () => upsertSet({ completedAt: at(++clock) }),
+          move: () => upsertSet({ blockId: other.id, position: 1 + next(4) }),
+          place: () => upsertSet({ position: 1 + next(4) }),
+          add: () => [setOp(block.id, 1 + next(4), 60 + 5 * next(8), 1 + next(10), at(++clock))],
+          remove: () => (set ? [{ ...op(), type: 'set.delete' as const, id: set.id }] : []),
+          again: () => (set ? [{ ...op(), type: 'set.delete' as const, id: set.id }, ...upsertSet({})] : []),
+          againFromAnotherBlock: () =>
+            block.id === other.id || workout.blocks.length < 4
+              ? []
+              : [
+                  ...upsertSet({ blockId: other.id }),
+                  { ...op(), type: 'block.delete' as const, id: other.id },
+                  ...upsertSet({}),
+                ],
+          exercise: () => [upsertBlock({ exerciseId: pick(lifts) })],
+          order: () => [upsertBlock({ position: 1 + next(7) })],
+          superset: () => [upsertBlock({ supersetKey: pick([null, crypto.randomUUID()]) })],
+          addBlock: () => [
+            { ...upsertBlock({ exerciseId: pick(lifts), position: 1 + next(7) }), id: added },
+            setOp(added, 1, 60 + 5 * next(8), 1 + next(10), at(++clock)),
+          ],
+          removeBlock: () =>
+            workout.blocks.length > 3 ? [{ ...op(), type: 'block.delete' as const, id: block.id }] : [],
+        };
+        const chosen = Array.from({ length: 1 + next(3) }, () => pick(Object.keys(edits)));
+        const before = await stored();
+        await sut.editFinished(user.id, workout.id, {
+          revision: workout.revision,
+          name: workout.name,
+          notes: null,
+          ops: chosen.flatMap((name) => edits[name]()),
+        });
+
+        const after = await stored();
+        changes += JSON.stringify(after) === JSON.stringify(before) ? 0 : 1;
+        await search(user.id);
+        expect(await stored(), `step ${step}: ${chosen.join(', ')}`).toEqual(after);
+      }
+      // The comparison is worth something only if many edits changed records.
+      expect(changes).toBeGreaterThan(10);
+    },
+  );
 
   it('finds the records again when the estimated max formula changes', async () => {
     const user = await factory.newUser();

@@ -16,6 +16,8 @@
   import { Empty } from "kumo-svelte/components/empty";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import ActivityCard from "#lib/components/ActivityCard.svelte";
+  import LiveDot from "#lib/components/LiveDot.svelte";
+  import LivePill from "#lib/components/LivePill.svelte";
   import LiveStrengthCard from "#lib/components/strength/LiveStrengthCard.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import RouteMap from "#lib/components/RouteMap.svelte";
@@ -28,13 +30,21 @@
   import {
     addFeedActivity,
     addFeedPage,
+    feedDownTo,
+    feedPlace,
     firstFeedPage,
     refreshFeed,
     reloadFeed,
     restoreFeed,
-    type Feed,
+    type FeedPlace,
   } from "#lib/feed.ts";
-  import { keepFeed, keptFeed, updateKeptFeed } from "#lib/kept-feed.ts";
+  import {
+    keepFeed,
+    keepScrolledFeed,
+    keptFeed,
+    scrolledFeed,
+    updateKeptFeed,
+  } from "#lib/kept-feed.ts";
   import { applyLiveActivities } from "#lib/live-activity.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import type { Activity, ActivityPage, LiveActivity } from "#lib/types.ts";
@@ -482,7 +492,8 @@
 
   type ActivityListSnapshot = {
     cards?: number;
-    feed?: Feed;
+    /** Not the activities: SvelteKit keeps every visit's snapshot for as long as the tab is open. */
+    place?: FeedPlace;
     query: string;
     scrollY: number;
   };
@@ -491,16 +502,21 @@
 
   export const snapshot: Snapshot<ActivityListSnapshot> = {
     // Leaving again before the scroll position is back must not lose it.
-    capture: () =>
-      restoring ?? {
+    capture: () => {
+      if (restoring) return restoring;
+      keepScrolledFeed(feed, data.user?.id);
+      return {
         cards: cardsToView(),
-        feed,
+        place: feedPlace(feed),
         query,
         scrollY: window.scrollY,
-      },
+      };
+    },
     restore: (value) => {
-      // A tab that was open during an update has a snapshot without it.
-      if (value.feed) feed = restoreFeed(feed, value.feed);
+      const loaded = scrolledFeed(data.user?.id);
+      // A feed that was not scrolled, or that is no longer there, starts with its first page.
+      if (value.place && loaded)
+        feed = restoreFeed(feed, feedDownTo(loaded, value.place));
       query = value.query;
       // The view needs its cards before it can scroll to them.
       undrawn = Math.max(
@@ -557,7 +573,13 @@
     <section class="mb-6 grid gap-4" aria-label={t("live_activities")}>
       {#each liveActivities as activity (activity.id)}
         {#if activity.strength}
-          <LiveStrengthCard {activity} progress={activity.strength} {now} />
+          <LiveStrengthCard
+            {activity}
+            progress={activity.strength}
+            activityTypes={data.activityTypes}
+            unitSystem={data.unitSystem}
+            {now}
+          />
         {:else}
           {@const Icon = sportIcon(activity.sport)}
           {@const ageSeconds = activity.lastReceivedAt
@@ -572,7 +594,7 @@
               : null}
           <LayerCard
             as="article"
-            class="activity-card live-activity-card overflow-hidden ring-signal"
+            class="activity-card live-activity-card overflow-hidden"
           >
             <a
               class="activity-card-summary grid gap-4 px-4 pt-4 pb-5 sm:px-5"
@@ -583,26 +605,12 @@
                   class="relative grid size-10 shrink-0 place-items-center rounded-full bg-signal-soft text-signal-text"
                 >
                   <Icon size={20} strokeWidth={1.75} />
-                  <span
-                    class={[
-                      "absolute -top-0.5 -right-0.5 size-3 rounded-full ring-2 ring-kumo-base",
-                      activity.status === "paused"
-                        ? "bg-kumo-interact"
-                        : "live-activity-dot bg-kumo-danger",
-                    ]}
-                    aria-label={t("live_recording")}
-                    role="img"
-                  ></span>
+                  <LiveDot paused={activity.status === "paused"} />
                 </span>
                 <div class="grid min-w-0 flex-1 gap-1.5">
                   <h3 class="flex items-center gap-2 text-lg font-semibold">
                     {activityTypeLabel(data.activityTypes, activity.sport)}
-                    <span
-                      class="grid h-5 place-items-center rounded-full bg-kumo-danger px-2 pb-0.5 text-xs leading-none font-semibold text-white"
-                      >{activity.status === "paused"
-                        ? t("paused")
-                        : t("live")}</span
-                    >
+                    <LivePill paused={activity.status === "paused"} />
                   </h3>
                   <p
                     class="flex flex-wrap gap-x-3 gap-y-0.5 text-base text-kumo-subtle"
@@ -700,17 +708,3 @@
     </LayerCard>
   {/if}
 </div>
-
-<style>
-  @media (prefers-reduced-motion: no-preference) {
-    .live-activity-dot {
-      animation: live-dot-fade 4s ease-in-out infinite;
-    }
-  }
-
-  @keyframes live-dot-fade {
-    50% {
-      opacity: 0.3;
-    }
-  }
-</style>

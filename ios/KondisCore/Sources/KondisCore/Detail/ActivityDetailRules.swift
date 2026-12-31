@@ -5,9 +5,6 @@ public enum ActivityDetailRules {
     /// Rides show speed and their best efforts come from the ride rankings; everything else counts as a run.
     public static func isCycling(_ sport: String) -> Bool { sport.contains("ride") || sport.contains("bike") }
 
-    /// Runs show pace in the stat strip; other sports show average speed.
-    public static func isRun(_ sport: String) -> Bool { sport.contains("run") }
-
     /// The sport the best-effort history of [sport] is ranked under.
     public static func bestEffortSport(for sport: String) -> String { isCycling(sport) ? "ride" : "run" }
 

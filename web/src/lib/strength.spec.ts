@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { workoutRecordStates } from "#lib/strength.ts";
+import { drawnLoad, workoutRecordStates } from "#lib/strength.ts";
 
 const set = (
   id: string,
@@ -331,5 +331,36 @@ describe("effort", () => {
       target: false,
     });
     expect(setEffort(set(null, null), "rpe")).toBeNull();
+  });
+});
+
+describe("drawnLoad", () => {
+  const looks = (...load: Parameters<typeof drawnLoad>) =>
+    drawnLoad(...load)?.plates.map((plate) => plate.looks);
+
+  it("loads each side heaviest first, side by side from the collar out", () => {
+    const load = drawnLoad(155, 20, "kg")!;
+    expect(load.plates.map((plate) => plate.looks)).toEqual([25, 25, 15, 2.5]);
+    expect(load.short).toBe(0);
+    for (const [index, plate] of load.plates.entries())
+      expect(plate.x).toBeGreaterThan(
+        index === 0
+          ? 30
+          : load.plates[index - 1].x + load.plates[index - 1].width,
+      );
+  });
+
+  it("draws an empty bar, and nothing for less than the bar", () => {
+    expect(looks(20, 20, "kg")).toEqual([]);
+    expect(drawnLoad(17.5, 20, "kg")).toBeNull();
+  });
+
+  it("loads pounds with pound plates on a pound bar", () => {
+    // 135 lb: a 45 lb plate, drawn as a blue 20, on each side of a 45 lb bar.
+    expect(looks(61.235, 20, "lb")).toEqual([20]);
+  });
+
+  it("says what the plates cannot make up", () => {
+    expect(drawnLoad(60.3, 20, "kg")!.short).toBeCloseTo(0.3);
   });
 });

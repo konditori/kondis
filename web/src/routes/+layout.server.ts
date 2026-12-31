@@ -80,6 +80,7 @@ export const load: LayoutServerLoad = async ({
     locale: locals.locale ?? "en",
     user,
     authenticated: !url || (!publicAuthPage && !publicLiveView),
+    demo: demoMode || undefined,
     // The account's units win, so every device agrees; the cookie covers pages with no one signed in.
     unitSystem:
       parseUnitSystem(user?.unitSystem) ??

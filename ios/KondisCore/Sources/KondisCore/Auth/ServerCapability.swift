@@ -205,15 +205,17 @@ public struct ServerCapabilityProber: Sendable {
     }
 
     /// Where an issuer's metadata may live: RFC 8414 puts the well-known segment between the origin and the
-    /// issuer's path, and the OpenID Connect document is tried the same way.
+    /// issuer's path, and the OpenID Connect document is tried the same way. OpenID Connect itself puts it after the
+    /// path, as Keycloak does.
     static func wellKnownCandidates(_ issuer: String) -> [String] {
         guard let url = URL(string: issuer), let origin = origin(of: url),
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { return [] }
         let path = components.percentEncodedPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return ["oauth-authorization-server", "openid-configuration"].map { suffix in
+        let beforePath = ["oauth-authorization-server", "openid-configuration"].map { suffix in
             origin + "/.well-known/\(suffix)" + (path.isEmpty ? "" : "/\(path)")
         }
+        return path.isEmpty ? beforePath : beforePath + [origin + "/\(path)/.well-known/openid-configuration"]
     }
 }
 

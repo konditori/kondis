@@ -44,9 +44,9 @@ const globalSetup = async (): Promise<() => Promise<void>> => {
 
   // Exercise the same PostGIS + VectorChord image used by development and production.
   const postgresImage = await buildImage(() =>
-    GenericContainer.fromDockerfile(resolve(import.meta.dirname, '../../../packages/postgres'))
-      .withBuildArgs({ PG_MAJOR: '18', VECTORCHORD_TAG: '1.5.0' })
-      .build(TEST_DB_IMAGE, { deleteOnExit: false }),
+    GenericContainer.fromDockerfile(resolve(import.meta.dirname, '../../../packages/postgres')).build(TEST_DB_IMAGE, {
+      deleteOnExit: false,
+    }),
   );
   const postgresContainer = await postgresImage
     .withExposedPorts(5432)
@@ -55,6 +55,14 @@ const globalSetup = async (): Promise<() => Promise<void>> => {
       POSTGRES_USER: username,
       POSTGRES_DB: databaseName,
     })
+    // The image's own command, with room for every worker: its app, job queue and test pools hold up to 41 connections.
+    .withCommand([
+      'postgres',
+      '-c',
+      'config_file=/etc/postgresql/postgresql.conf',
+      '-c',
+      `max_connections=${TEST_DB_WORKERS * 50}`,
+    ])
     .withWaitStrategy(Wait.forLogMessage('database system is ready to accept connections', 2))
     .start();
 

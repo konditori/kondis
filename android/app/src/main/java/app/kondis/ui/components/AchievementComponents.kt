@@ -70,7 +70,10 @@ fun MedalIcon(
 }
 
 @Composable
-internal fun AchievementBadge(effort: BestEffortSummary) {
+internal fun AchievementBadge(
+    effort: BestEffortSummary,
+    year: Int,
+) {
     Box(modifier = Modifier.size(width = 22.dp, height = 24.dp), contentAlignment = Alignment.Center) {
         MedalIcon(
             tint = achievementColor(achievementRank(effort)),
@@ -78,7 +81,7 @@ internal fun AchievementBadge(effort: BestEffortSummary) {
                 tr(
                     "achievement_badge_description",
                     bestEffortLabel(effort.type),
-                    rankDescription(achievementRank(effort)),
+                    rankText(effort.overallRank, effort.yearRank, year),
                 ),
             modifier = Modifier.size(24.dp),
         )
@@ -140,7 +143,7 @@ internal fun Activity.personalRecord(): BestEffortSummary? =
             (if (powerRecords.isNotEmpty()) powerRecords else records).maxWithOrNull(
                 compareBy<BestEffortSummary> { powerDuration(it.type) }
                     .thenBy { bestEffortDistance(it.type) }
-                    .thenByDescending { -it.overallRank },
+                    .thenByDescending { it.overallRank },
             )
         }
 
@@ -220,10 +223,22 @@ private fun bestEffortDistance(type: String): Double =
         "1_mile" to 1_609.344,
         "2_miles" to 3_218.688,
         "5k" to 5_000.0,
+        "5_miles" to 8_046.72,
         "10k" to 10_000.0,
         "15k" to 15_000.0,
+        "10_miles" to 16_093.44,
+        "20k" to 20_000.0,
         "half_marathon" to 21_097.5,
+        "30k" to 30_000.0,
+        "40k" to 40_000.0,
         "marathon" to 42_195.0,
+        "50k" to 50_000.0,
+        "80k" to 80_000.0,
+        "50_miles" to 80_467.2,
+        "90k" to 90_000.0,
+        "100k" to 100_000.0,
+        "100_miles" to 160_934.4,
+        "180k" to 180_000.0,
         "longest_ride" to Double.POSITIVE_INFINITY,
     )[type] ?: 0.0
 
@@ -249,13 +264,20 @@ private fun powerDurationLabel(type: String): String =
         tr(key, it.groupValues[1])
     } ?: bestEffortLabel(type).removeSuffix(" power")
 
-internal fun rankDescription(rank: Int): String =
-    if (rank ==
-        1
-    ) {
-        "personal record for the year"
-    } else {
-        "number $rank for the year"
+/** The place an effort in the top three took: of all time, or else within its [year]. */
+@Composable
+internal fun rankText(
+    overallRank: Int,
+    yearRank: Int,
+    year: Int,
+): String =
+    when {
+        overallRank == 1 -> tr("new_best_all_time")
+        overallRank == 2 -> tr("new_second_best_all_time")
+        overallRank == 3 -> tr("new_third_best_all_time")
+        yearRank == 1 -> tr("new_best_year", year.toString())
+        yearRank == 2 -> tr("new_second_best_year", year.toString())
+        else -> tr("new_third_best_year", year.toString())
     }
 
 @Composable

@@ -44,8 +44,6 @@ Main documentation is available on the [documentation site](https://docs.kondis.
 * Percieved effort tracking
 * Full strava takeout compatibility, private notes, shoes, etc.
 * Beat yourself, like Endomondo did
-* Translation site such as weblate
-* Power curve generation
 * S3 support for file storage
 * Peptalk during live runs, with TTS
 * Auto-pause activities

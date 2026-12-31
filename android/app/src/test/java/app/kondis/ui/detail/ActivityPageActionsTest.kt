@@ -118,14 +118,11 @@ class ActivityPageActionsTest {
         compose.setContent {
             KondisTheme {
                 ActivityDiscussionScreen(
-                    activity = state.activity,
-                    comments = state.comments,
-                    loading = false,
-                    commenting = state.commenting,
-                    posted = state.commentsPosted,
-                    error = state.commentError,
+                    state = state,
+                    units = UnitSystem.Metric,
                     onBack = {},
                     onRefresh = {},
+                    onLoadMore = {},
                     onComment = { comments += it },
                     onLoadImage = { _, _ -> null },
                 )

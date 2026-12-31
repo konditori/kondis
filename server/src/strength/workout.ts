@@ -1,5 +1,6 @@
 import {
   addToBests,
+  countsForRecords,
   detectWorkoutRecords,
   emptyBests,
   summarizeWorkout,
@@ -9,7 +10,13 @@ import {
   type RecordSet,
   type SetKind,
 } from 'src/strength/calc';
-import type { LiveStrengthProgress, ProgressMark, StoredWorkoutSummary, WeightUnit } from 'src/strength/types';
+import type {
+  ExerciseEquipment,
+  LiveStrengthProgress,
+  ProgressMark,
+  StoredWorkoutSummary,
+  WeightUnit,
+} from 'src/strength/types';
 
 /**
 The fields of a block and a set the calculations need. Rows from the database fit these shapes.
@@ -56,6 +63,30 @@ export const toRecordSet = (set: SetLike): RecordSet => ({
   failed: set.failed,
   completed: set.completed_at !== null,
 });
+
+/**
+The exercises whose records an edit of a workout can change: those where the sets that count for records, or the order
+they were lifted in, are not the same before and after, and those of the sets it wrote. A set that was deleted and sent
+again in one edit is the same as before, but its records are gone.
+*/
+export const changedLifts = (
+  before: { blocks: readonly BlockLike[]; sets: readonly SetLike[] },
+  after: { blocks: readonly BlockLike[]; sets: readonly SetLike[] },
+  written: ReadonlySet<string>,
+): string[] => {
+  const lifted = ({ blocks, sets }: typeof before) =>
+    Map.groupBy(
+      orderSets(blocks, sets).filter((set) => countsForRecords(toRecordSet(set))),
+      (set) => set.exerciseId,
+    );
+  const old = lifted(before);
+  const edited = lifted(after);
+  const key = (sets: readonly SetLike[] = []) =>
+    JSON.stringify(sets.map((set) => [set.id, set.weight_kg, set.reps, set.completed_at]));
+  return [...new Set([...old.keys(), ...edited.keys()])].filter(
+    (id) => old.get(id)?.some((set) => written.has(set.id)) || key(old.get(id)) !== key(edited.get(id)),
+  );
+};
 
 /**
 Folds earlier sets into bests per exercise.
@@ -133,16 +164,49 @@ export const buildSummary = <S extends SetLike>(
 };
 
 /**
+An exercise as followers see it: its name and what loads it. The bar is null for anything but a barbell lift.
+*/
+export type LiveExercise = { name: string; equipment: ExerciseEquipment; barKg: number | null };
+
+/**
+Each lift with a set done, in the order of the workout. Its sets are those that counted or, for a lift only warmed up
+or failed so far, every set done, as in the summary of a finished workout.
+*/
+const liftsDone = <S extends SetLike>(
+  completed: readonly OrderedSet<S>[],
+  exercises: ReadonlyMap<string, LiveExercise>,
+): NonNullable<LiveStrengthProgress['lifts']> => {
+  const byExercise = new Map<string, OrderedSet<S>[]>();
+  for (const set of completed) {
+    if (set.reps !== null && set.reps > 0) {
+      byExercise.set(set.exerciseId, [...(byExercise.get(set.exerciseId) ?? []), set]);
+    }
+  }
+  return [...byExercise].map(([exerciseId, sets]) => {
+    const counted = sets.filter((set) => set.kind !== 'warmup' && !set.failed);
+    const exercise = exercises.get(exerciseId);
+    return {
+      exerciseId,
+      exerciseName: exercise?.name ?? '',
+      equipment: exercise?.equipment ?? 'other',
+      barKg: exercise?.barKg ?? null,
+      sets: (counted.length > 0 ? counted : sets).map((set) => ({ weightKg: set.weight_kg, reps: set.reps! })),
+    };
+  });
+};
+
+/**
 What followers see. Warm-ups are left out of the marks: they are the lifter's business.
 */
 export const buildLiveProgress = <S extends SetLike>(input: {
   workout: { id: string; name: string; paused_seconds: number; paused_at: Date | string | null };
   blocks: readonly BlockLike[];
   ordered: readonly OrderedSet<S>[];
-  exerciseNames: ReadonlyMap<string, string>;
+  exercises: ReadonlyMap<string, LiveExercise>;
   records: readonly FoundRecord<OrderedSet<S>>[];
 }): LiveStrengthProgress => {
-  const { workout, ordered, exerciseNames, records } = input;
+  const { workout, ordered, records } = input;
+  const exerciseName = (id: string) => input.exercises.get(id)?.name ?? '';
   const recordSetIds = new Set(records.map(({ set }) => set.id));
   const counted = ordered.filter((set) => set.kind !== 'warmup');
   const exercises: LiveStrengthProgress['exercises'] = [];
@@ -150,13 +214,12 @@ export const buildLiveProgress = <S extends SetLike>(input: {
     const marks: ProgressMark[] = counted
       .filter((set) => set.block_id === block.id)
       .map((set) => (set.completed_at === null ? 'open' : recordSetIds.has(set.id) ? 'record' : 'done'));
-    const exerciseName = exerciseNames.get(block.exercise_id) ?? '';
     const previous = exercises.at(-1);
     // Two blocks of the same exercise in a row read as one line on the card.
     if (previous && previous.exerciseId === block.exercise_id) {
       previous.marks.push(...marks);
     } else {
-      exercises.push({ exerciseId: block.exercise_id, exerciseName, marks });
+      exercises.push({ exerciseId: block.exercise_id, exerciseName: exerciseName(block.exercise_id), marks });
     }
   }
   const completed = ordered.filter((set) => set.completed_at !== null);
@@ -167,6 +230,8 @@ export const buildLiveProgress = <S extends SetLike>(input: {
     }
   }
   const summary = summarizeWorkout(ordered.map((set) => ({ ...toRecordSet(set), exerciseId: set.exerciseId })));
+  const units = new Set(completed.filter((set) => (set.weight_kg ?? 0) > 0).map((set) => set.entered_unit ?? 'kg'));
+  const [weightUnit] = units;
   return {
     workoutId: workout.id,
     workoutName: workout.name,
@@ -174,7 +239,7 @@ export const buildLiveProgress = <S extends SetLike>(input: {
     pausedAt: workout.paused_at ? new Date(workout.paused_at).toISOString() : null,
     lastSet: last
       ? {
-          exerciseName: exerciseNames.get(last.exerciseId) ?? '',
+          exerciseName: exerciseName(last.exerciseId),
           weightKg: last.weight_kg,
           enteredUnit: last.entered_unit ?? 'kg',
           reps: last.reps,
@@ -185,10 +250,16 @@ export const buildLiveProgress = <S extends SetLike>(input: {
     setsPlanned: counted.length,
     volumeKg: summary.volumeKg,
     exercises,
-    records: records.map(({ exerciseId, record }) => ({
-      exerciseName: exerciseNames.get(exerciseId) ?? '',
+    lifts: liftsDone(completed, input.exercises),
+    ...(units.size === 1 && { weightUnit }),
+    records: records.map(({ set, exerciseId, record }) => ({
+      exerciseId,
+      exerciseName: exerciseName(exerciseId),
       kind: record.kind,
       value: record.value,
+      previousValue: record.previousValue,
+      weightKg: set.weight_kg ?? 0,
+      reps: set.reps ?? 0,
     })),
   };
 };

@@ -859,6 +859,9 @@ export class ActivityService {
 
       yield* inTransaction(this.databaseRepository, (trx) =>
         Effect.gen(this, function* () {
+          // Two activities on the same route share a pair of matches. Left to the cascade, each delete would lock the
+          // pair in its own order, and two at once could wait for each other.
+          yield* this.activityRepository.removeRouteMatches(activity.id, trx);
           // Cascades to the activity, its streams and its laps.
           yield* this.uploadRepository.delete(activity.upload_id, trx);
 

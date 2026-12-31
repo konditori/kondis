@@ -443,6 +443,30 @@ public struct ActivityDetail: Codable, Hashable, Identifiable, Sendable {
         location = try c.decodeIfPresent(GeoPoint.self, forKey: .location)
     }
 
+    /// An activity as its page draws it from the feed's [card], without what only the detail has.
+    init(card: Activity) {
+        id = card.id
+        sport = card.sport
+        name = card.name
+        description = card.description
+        excludeFromRankings = card.excludeFromRankings
+        tags = card.tags
+        startedAt = card.startedAt
+        timezoneOffsetMinutes = card.timezoneOffsetMinutes
+        metrics = card.metrics
+        createdAt = card.createdAt
+        updatedAt = card.updatedAt
+        track = card.track
+        images = card.images
+        userId = card.userId
+        athlete = card.athlete
+        likeCount = card.likeCount
+        commentCount = card.commentCount
+        viewerLiked = card.viewerLiked
+        strength = card.strength
+        location = card.location
+    }
+
     /// The feed-card form of this activity.
     public func summary() -> Activity {
         Activity(

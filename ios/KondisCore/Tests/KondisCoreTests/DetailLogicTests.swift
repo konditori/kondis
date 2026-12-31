@@ -8,7 +8,6 @@ struct DetailRulesTests {
         #expect(ActivityDetailRules.isCycling("e_bike_ride"))
         #expect(ActivityDetailRules.isCycling("ebike"))
         #expect(!ActivityDetailRules.isCycling("trail_run"))
-        #expect(ActivityDetailRules.isRun("trail_run"))
         #expect(ActivityDetailRules.bestEffortSport(for: "gravel_ride") == "ride")
         #expect(ActivityDetailRules.bestEffortSport(for: "walk") == "run")
     }

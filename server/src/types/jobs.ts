@@ -171,6 +171,8 @@ export interface IUserAvatarUploadJob {
   userId: string;
   // The new picture. Without one the job makes the small copy of the picture the user has.
   storagePath?: string;
+  // Where to store it, when the person who sent it was told the address already.
+  avatarPath?: string;
 }
 
 export type JobItem =

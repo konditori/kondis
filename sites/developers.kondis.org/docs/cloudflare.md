@@ -76,8 +76,6 @@ When `KONDIS_WEB_HOSTNAME` is set, the default route mode is `custom-domain`, wh
 
 Set a `KONDIS_WEB_PROXY_SECRET` secret of 32 to 512 characters, with the same value, on both the API Worker and the web Worker, for example from `openssl rand -hex 32`. The web Worker sends it to the API with each browser's address, so login, registration and setup are rate limited per browser. Without it, the API cannot tell web users apart: login keeps only its per-account limit, and registration and setup share one instance-wide limit.
 
-The API Worker does not replace the direct PostgreSQL connection used by migrations. Keep running `mise //server:migrate` with the migration connection described above whenever the database schema changes.
-
 ## What does not work
 
 Some background jobs need the cloud Node.js processor. It keeps files on its own disk and cannot reach the R2 bucket where the Worker stores them, so these features do not work on Cloudflare, with or without the processor:

@@ -49,6 +49,8 @@ import app.kondis.model.formatDistance
 import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isPaceSport
+import app.kondis.model.localStart
 import app.kondis.strength.StrengthBanner
 import app.kondis.strength.WorkoutLifts
 import app.kondis.strength.strengthBanner
@@ -56,6 +58,7 @@ import app.kondis.strength.weightIn
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -133,7 +136,6 @@ fun ActivityCard(
         }
         Hairline(Modifier.padding(top = 16.dp))
         val metrics = activity.metrics
-        val isPace = activity.sport.contains("run") || activity.sport == "walk" || activity.sport == "hike"
         StatStrip(
             activity.strength?.let { strength ->
                 listOf(
@@ -146,7 +148,7 @@ fun ActivityCard(
                 )
             } ?: listOf(
                 StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
-                if (isPace) {
+                if (isPaceSport(activity.sport)) {
                     StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
                 } else {
                     StatItem(tr("speed"), formatSpeed(metrics?.avgSpeed, units))
@@ -242,12 +244,13 @@ fun UserAvatar(
 private fun AchievementBadges(activity: Activity) {
     val visibleAchievements = distinctAchievementEfforts(activity.topBestEfforts.orEmpty())
     if (visibleAchievements.isEmpty()) return
+    val year = (activity.localStart() ?: LocalDateTime.now()).year
     Row(
         modifier = Modifier.padding(start = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        visibleAchievements.forEach { effort -> AchievementBadge(effort) }
+        visibleAchievements.forEach { effort -> AchievementBadge(effort, year) }
         activity.achievementCount?.let { count ->
             if (shouldShowAchievementCount(count, activity.topBestEfforts.orEmpty())) {
                 Text(

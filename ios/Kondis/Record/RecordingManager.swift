@@ -40,11 +40,23 @@ final class RecordingManager {
     /// Start or Resume was pressed, and waits for the answer to the question about location access.
     @ObservationIgnored private var startWhenAuthorized = false
     @ObservationIgnored private var screenVisible = false
+    @ObservationIgnored private var screenLock = RecordingScreenLock()
 
     /// Core Location may first hand over a cached fix from minutes ago; it says nothing about GPS now, and is not
     /// part of this route.
     private static let maxFixAge: TimeInterval = 10
     private static let api: KondisAPIProvider = { @MainActor in try await AppModel.shared.api() }
+
+    /// The API for as long as [accountKey] is signed in: its recordings must not go to the next account.
+    private static func api(of accountKey: String) -> KondisAPIProvider {
+        { @MainActor in
+            let api = try await AppModel.shared.api()
+            guard AppModel.shared.settings.accountKey == accountKey else {
+                throw KondisError("The account of the recordings is not signed in any more")
+            }
+            return api
+        }
+    }
 
     init() {
         machine = RecordingMachine(store: RecordingStore(onFailure: { error in
@@ -225,7 +237,7 @@ final class RecordingManager {
             BackgroundSync.schedule()
             await refreshQueued()
 
-            let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api)
+            let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api(of: accountKey))
             await refreshQueued()
             uploading = false
             if let id = await uploadQueue.uploadedActivityId(localActivityId: queued.localActivityId) {
@@ -246,7 +258,7 @@ final class RecordingManager {
     /// Uploads this account's queued recordings; see [RecordingSync].
     func syncQueued() async {
         guard let accountKey = AppModel.shared.settings.accountKey else { return }
-        let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api)
+        let remaining = await uploadQueue.sync(accountKey: accountKey, api: Self.api(of: accountKey))
         await refreshQueued()
         if remaining { BackgroundSync.schedule() }
     }
@@ -436,9 +448,9 @@ final class RecordingManager {
         // Only on a change, so the views that read these are left alone every other second.
         if mode != recording.mode { mode = recording.mode }
         if route.count != recording.points.count { route.update(to: recording.points) }
-        // The screen stays on while recording, as a sports watch's would.
-        let awake = recording.mode == .recording || recording.mode == .paused
-        if UIApplication.shared.isIdleTimerDisabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
+        let disabled = UIApplication.shared.isIdleTimerDisabled
+        let awake = screenLock.idleTimerDisabled(for: recording.mode, now: disabled)
+        if disabled != awake { UIApplication.shared.isIdleTimerDisabled = awake }
     }
 }
 

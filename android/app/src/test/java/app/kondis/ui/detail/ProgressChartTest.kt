@@ -43,6 +43,17 @@ class ProgressChartTest {
     private val start = Instant.parse("2000-01-01T07:00:00Z")
 
     @Test
+    fun theGridReachesPastBothEnds() {
+        val random = Random(4)
+        repeat(2_000) {
+            val min = random.nextDouble(0.0, 400.0)
+            val max = min + random.nextDouble(0.01, 50.0)
+            val ticks = niceTicks(min, max)
+            assertTrue("$min to $max gives $ticks", ticks.first() <= min + 1e-6 && ticks.last() >= max - 1e-6)
+        }
+    }
+
+    @Test
     fun trendIsTheFullGaussianAverageToTheLastBit() {
         val random = Random(1)
         val sizes = listOf(1, 5, 61, 62, 63, 124, 125, 700) + List(200) { random.nextInt(1, 300) }

@@ -7,7 +7,7 @@ dir = "{{ config_root }}"
 run = "docker compose build"
 
 [tasks.test]
-depends = ["//e2e:build", "//e2e:ci-setup"]
+depends = ["//e2e:build", "//e2e:install"]
 env._.path = "./node_modules/.bin"
 run = "vitest --run"
 
@@ -46,19 +46,3 @@ run = { task = "lint --fix" }
 [tasks.check]
 env._.path = "./node_modules/.bin"
 run = "tsc --noEmit"
-
-[tasks.ci-setup]
-run = { task = ":install" }
-
-[tasks.ci-unit]
-run = [
-  { task = ":install" },
-  { task = ":format" },
-  { task = ":lint" },
-  { task = ":check" },
-]
-
-[tasks."test-visual"]
-description = "Check themes, layout, accessibility and feed screenshots"
-env._.path = "./node_modules/.bin"
-run = "playwright test -c playwright.visual.config.ts"

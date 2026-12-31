@@ -15,7 +15,6 @@ import app.kondis.model.ProfileRecords
 import app.kondis.model.byMonth
 import app.kondis.ui.components.ActionError
 import app.kondis.ui.components.toActionError
-import app.kondis.ui.feed.userMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -33,7 +32,7 @@ data class ProfileUiState(
     val person: PersonSearchResult? = null,
     val own: Boolean = false,
     val loading: Boolean = true,
-    val errorMessage: String? = null,
+    val errorMessage: ActionError? = null,
     val records: ProfileRecords? = null,
     val activities: List<Activity> = emptyList(),
     val totals: Map<YearMonth, MonthTotals> = emptyMap(),
@@ -108,7 +107,7 @@ class ProfileViewModel
                             }
                         }
                     }.logFailure(TAG, "Could not load profile").onFailure { error ->
-                        mutableState.update { it.copy(errorMessage = error.userMessage()) }
+                        mutableState.update { it.copy(errorMessage = error.toActionError()) }
                     }
                     mutableState.update { it.copy(loading = false) }
                 }

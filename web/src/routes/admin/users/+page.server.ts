@@ -9,7 +9,7 @@ type UserRow = {
   first_name: string;
   last_name: string;
   role: Role;
-  avatar_path: string | null;
+  avatarUrl: string | null;
   created_at: string;
 };
 
@@ -35,7 +35,7 @@ export const load: PageServerLoad = async ({ locals, parent }) => {
     firstName: row.first_name,
     lastName: row.last_name,
     role: row.role,
-    avatarUrl: row.avatar_path ? `/api/v1/users/${row.id}/avatar` : null,
+    avatarUrl: row.avatarUrl,
     createdAt: row.created_at,
   }));
   return { users };

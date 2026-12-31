@@ -1,13 +1,7 @@
 <script lang="ts">
   import { runRequest } from "#lib/effect.ts";
 
-  import {
-    ArrowUpRight,
-    Heart,
-    Medal,
-    MessageCircle,
-    Trophy,
-  } from "@lucide/svelte";
+  import { ArrowUpRight, Heart, Medal, MessageCircle } from "@lucide/svelte";
   import { goto } from "$app/navigation";
   import {
     AverageMetric,
@@ -16,7 +10,11 @@
     activityTypeSettings,
     sportIcon,
   } from "#lib/activity-types.ts";
-  import { bestEffortDistance, bestEffortLabel } from "#lib/best-efforts.ts";
+  import {
+    bestEffortDistance,
+    bestEffortLabel,
+    powerDurationLabel,
+  } from "#lib/best-efforts.ts";
   import {
     achievementMedalLabel,
     achievementRank,
@@ -25,8 +23,13 @@
   } from "#lib/activity-achievements.ts";
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
+  import RecordBanner from "#lib/components/RecordBanner.svelte";
   import RouteMap from "#lib/components/RouteMap.svelte";
   import { appWeightUnit, formatWeightIn } from "#lib/strength.ts";
+  import {
+    strengthRecordText,
+    topStrengthRecord,
+  } from "#lib/strength-records.ts";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import WorkoutLifts from "#lib/components/strength/WorkoutLifts.svelte";
   import { userDisplayName, userPossessiveName } from "#lib/user-name.ts";
@@ -172,17 +175,8 @@
     })(),
   );
 
-  const strengthRecordPriority = { heaviest: 0, e1rm: 1, reps_at_weight: 2 };
-  /* The workout's most notable record: a heavier lift beats a better estimate beats more reps. */
   const strengthRecord = $derived(
-    activity.strength?.records
-      .toSorted(
-        (left, right) =>
-          strengthRecordPriority[left.kind] -
-            strengthRecordPriority[right.kind] ||
-          right.weightKg - left.weightKg,
-      )
-      .at(0) ?? null,
+    topStrengthRecord(activity.strength?.records ?? []),
   );
   /* Without an all-time record, the lift that ranks best this year, as a 5K that is only the year's best
      still gets a medal. */
@@ -236,15 +230,13 @@
       : strengthRecord
         ? {
             medal: "var(--medal-gold)",
-            text: strengthRecordText(strengthRecord),
-            label: strengthRecordText(strengthRecord),
+            text: strengthRecordText(strengthRecord, strengthUnit),
             more: otherRecordLifts,
           }
         : strengthYearBest
           ? {
               medal: medalColour(strengthYearBest.lift.yearRank!),
               text: strengthYearText(strengthYearBest),
-              label: strengthYearText(strengthYearBest),
               more: otherRecordLifts,
             }
           : null,
@@ -302,27 +294,6 @@
         });
   }
 
-  function strengthRecordText(
-    record: NonNullable<Activity["strength"]>["records"][number],
-  ): string {
-    const weight = formatWeightIn(record.weightKg, strengthUnit);
-    if (record.kind === "reps_at_weight")
-      return t("strength_achievement_reps", {
-        exercise: record.exerciseName,
-        weight,
-        reps: record.reps,
-      });
-    return t(
-      record.kind === "heaviest"
-        ? "strength_achievement_heaviest"
-        : "strength_achievement_e1rm",
-      {
-        exercise: record.exerciseName,
-        set: t("strength_weight_times_reps", { weight, reps: record.reps }),
-      },
-    );
-  }
-
   function medalColour(rank: number): string {
     return rank === 1
       ? "var(--medal-gold)"
@@ -376,20 +347,6 @@
     if (!match) return 0;
     const [, amount, unit] = match;
     return Number(amount) * (unit === "h" ? 3600 : unit === "m" ? 60 : 1);
-  }
-
-  function powerDurationLabel(type: string): string {
-    const match = /^power_(\d+)(s|m|h)$/.exec(type);
-    if (!match) return bestEffortLabel(type).replace(" power", "");
-    const [, amount, unit] = match;
-    return t(
-      unit === "h"
-        ? "power_duration_hours"
-        : unit === "m"
-          ? "power_duration_minutes"
-          : "power_duration_seconds",
-      { amount },
-    );
   }
 
   function openActivity(event: MouseEvent) {
@@ -634,35 +591,11 @@
   {/if}
 
   {#if prBanner}
-    <a
-      class="activity-pr-banner group/pr flex items-center gap-3 border-t border-kumo-line bg-[color-mix(in_oklch,var(--pr-medal)_7%,var(--surface))] px-4 pt-2 pb-3 sm:px-5"
-      style:--pr-medal={prBanner.medal}
+    <RecordBanner
+      {...prBanner}
       href={`/activities/${activity.id}#records`}
       onclick={openActivity}
-      aria-label={prBanner.more > 0
-        ? `${prBanner.label}, ${t("strength_achievement_more", { count: prBanner.more })}`
-        : prBanner.label}
-    >
-      <span
-        class="grid size-8 shrink-0 place-items-center rounded-full bg-[color-mix(in_oklch,var(--pr-medal)_20%,var(--surface))] text-[var(--pr-medal)]"
-        aria-hidden="true"
-        ><Trophy
-          size={18}
-          strokeWidth={2}
-          class="fill-[color-mix(in_oklch,currentColor_35%,transparent)]"
-        /></span
-      >
-      <strong
-        class="min-w-0 text-base font-semibold text-kumo-default [text-box:trim-both_cap_alphabetic] group-hover/pr:underline group-hover/pr:decoration-kumo-line group-hover/pr:underline-offset-4"
-        >{prBanner.text}</strong
-      >
-      {#if prBanner.more > 0}
-        <span
-          class="ml-auto shrink-0 text-base text-kumo-subtle [text-box:trim-both_cap_alphabetic] group-hover/pr:text-kumo-default"
-          >{t("strength_achievement_more", { count: prBanner.more })}</span
-        >
-      {/if}
-    </a>
+    />
   {/if}
 
   {#if activity.track || activity.images?.length}

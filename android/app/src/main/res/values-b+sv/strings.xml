@@ -28,6 +28,7 @@
     <string name="i18n_close_image_viewer">Stäng bildvisaren</string>
     <string name="i18n_elevation_profile">Höjdprofil</string>
     <string name="i18n_elevation_by_distance">Höjd efter distans</string>
+    <string name="i18n_no_elevation_samples">Den här aktiviteten har ingen höjddata.</string>
     <string name="i18n_dist_label">Dist:</string>
     <string name="i18n_elev_label">Höjd:</string>
     <string name="i18n_pace_label">Tempo:</string>
@@ -37,6 +38,9 @@
     <string name="i18n_live_activity_route">Rutt för pågående träningspass</string>
     <string name="i18n_lifetime">Alla tider</string>
     <string name="i18n_medal_title">%1$s-medalj</string>
+    <string name="i18n_medal_gold">Guldmedalj</string>
+    <string name="i18n_medal_silver">Silvermedalj</string>
+    <string name="i18n_medal_bronze">Bronsmedalj</string>
     <string name="i18n_activity_density_map">Aktivitetsdensitetskarta</string>
     <string name="i18n_activity_route_map">Karta över aktivitetens rutt</string>
     <string name="i18n_activity_location_map">Karta över var aktiviteten gjordes</string>
@@ -162,6 +166,7 @@
     <string name="i18n_creating_share_link">Skapar…</string>
     <string name="i18n_new_share_link">Ny delningslänk</string>
     <string name="i18n_share_live">Dela livepass</string>
+    <string name="i18n_beacon_link">Beacon-länk</string>
     <string name="i18n_beacon_link_copied">Beacon-länken har kopierats</string>
     <string name="i18n_gps_points">GPS-punkter</string>
     <string name="i18n_waiting_for_first_gps_position">Väntar på den första GPS-positionen…</string>
@@ -372,6 +377,7 @@
     <string name="i18n_retry_in_browser">Försök igen i webbläsaren</string>
     <string name="i18n_server_requires_setup">Kondis-servern kräver en första installation. Slutför installationen i webbläsaren och återvänd sedan hit för att logga in.</string>
     <string name="i18n_share_live_tracking">Dela liveföljning</string>
+    <string name="i18n_live_tracking_not_shared">Det finns ingen livelänk att dela än. Kontrollera anslutningen och försök igen om en stund.</string>
     <string name="i18n_activity_paused">Träningspasset är pausat</string>
     <string name="i18n_tap_to_view_activity">Tryck för att visa ditt träningspass</string>
     <string name="i18n_back">Tillbaka</string>
@@ -537,6 +543,7 @@
     <string name="i18n_show_people_who_liked">Visa personer som gillade denna aktivitet</string>
     <string name="i18n_likes_label">Gilla-markeringar</string>
     <string name="i18n_no_likes_yet">Inga gilla-markeringar ännu.</string>
+    <string name="i18n_could_not_load_likers">Gilla-markeringarna kunde inte läsas in.</string>
     <string name="i18n_activity_type">Aktivitetstyp</string>
     <string name="i18n_activity_description_placeholder">Aktivitetsbeskrivning</string>
     <string name="i18n_activity_photos">Aktivitetsfoton</string>
@@ -840,7 +847,7 @@
     <string name="i18n_strength_kind_drop">Dropset</string>
     <string name="i18n_strength_lifting_now">Lyfter nu</string>
     <string name="i18n_strength_set_progress">%1$s av %2$s set</string>
-    <string name="i18n_strength_record_on">Nytt rekord i %1$s</string>
+    <string name="i18n_strength_sets_planned">av %1$s</string>
     <string name="i18n_strength_no_logged_sets">Inga set loggade än.</string>
     <string name="i18n_strength_workout_unavailable">Passet går inte längre att följa live.</string>
     <string name="i18n_strength_view_activity">Visa avslutat pass</string>
@@ -899,7 +906,6 @@
     <string name="i18n_strength_rest_more">+30 s</string>
     <string name="i18n_strength_reps_value">%1$s reps</string>
     <string name="i18n_strength_weight_times_reps">%1$s × %2$s</string>
-    <string name="i18n_strength_unit_kg">kg</string>
     <string name="i18n_strength_unit_m">m</string>
     <string name="i18n_strength_unit_s">s</string>
     <string name="i18n_strength_warmup_abbr">U</string>
@@ -995,7 +1001,6 @@
     <string name="i18n_strength_rest_timer">Vilotimer</string>
     <string name="i18n_strength_rest_timer_hint">Tar tid på vilan mellan seten</string>
     <string name="i18n_units_account_hint">Sparas på ditt konto och gäller på alla enheter</string>
-    <string name="i18n_strength_unit_lb">lb</string>
     <string name="i18n_strength_weight_lb_label">Vikt (lb)</string>
     <string name="i18n_strength_plates_short_lb">%1$s lb under målet med de här skivorna</string>
     <string name="i18n_strength_plates_lb_note">Pundskivor på en pundstång, som på ett amerikanskt gym</string>
@@ -1086,6 +1091,8 @@
     <string name="i18n_could_not_like_activity">Gillningen kunde inte uppdateras.</string>
     <string name="i18n_could_not_load_comments">Kommentarerna kunde inte läsas in.</string>
     <string name="i18n_could_not_post_comment">Kommentaren kunde inte publiceras.</string>
+    <string name="i18n_could_not_edit_comment">Kommentaren kunde inte ändras.</string>
+    <string name="i18n_could_not_delete_comment">Kommentaren kunde inte tas bort.</string>
     <string name="i18n_could_not_upload_photos">Fotona kunde inte laddas upp.</string>
     <string name="i18n_photo_blocked">En brandvägg framför servern stoppade ett foto. Be serverns administratör att se i brandväggens logg efter uppladdningar till /api/v1/activities.</string>
     <string name="i18n_photo_blocked_ray">En brandvägg framför servern stoppade ett foto. Ge serverns administratör detta Cloudflare Ray ID: %1$s.</string>
@@ -1094,6 +1101,11 @@
     <string name="i18n_uploading_photos">Laddar upp foton…</string>
     <string name="i18n_processing_photos">Bearbetar foton…</string>
     <string name="i18n_photos_not_processed">Vissa foton kunde inte bearbetas. Försök lägga till dem igen.</string>
+    <string name="i18n_photos_not_uploaded">Kunde inte ladda upp %1$s.</string>
+    <string name="i18n_photos_refused">Servern tog inte emot %1$s.</string>
+    <string name="i18n_photos_too_large">Större än servern tillåter: %1$s.</string>
+    <string name="i18n_photos_and_more">%1$s och %2$s till</string>
+    <string name="i18n_photo_number">foto %1$s</string>
     <string name="i18n_delete_photo">Ta bort foto</string>
     <string name="i18n_delete_photo_confirmation">Detta tar permanent bort fotot från aktiviteten.</string>
     <string name="i18n_no_comments_yet">Inga kommentarer än</string>

@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 /// and the discussion screens each keep their own, like Android's per-screen view models.
 ///
 /// The activity comes from [ActivityRepository]'s cache, so it shows at once (and offline) when it was opened
-/// before, and every change also reaches the feed's card.
+/// before, and every change also reaches the feed's card. One that was not opened before shows as the feed has it
+/// until its detail is there.
 @Observable
 final class ActivityDetailModel {
     let id: String
@@ -21,7 +22,10 @@ final class ActivityDetailModel {
     private(set) var deleting = false
     private(set) var liking = false
     private(set) var uploadingPhotos = false
-    /// A failed edit, like, upload or delete, shown until the next attempt.
+    /// The photos of the last upload that are not on the activity, and the picked ones their numbers count.
+    private(set) var failedPhotos: FailedPhotos?
+    @ObservationIgnored private var failedFrom: [PhotosPickerItem] = []
+    /// A failed edit, like or delete, shown until the next attempt.
     var mutationError: ActionError?
     /// Set once the activity is gone; the screen then leaves.
     private(set) var deleted = false
@@ -39,6 +43,8 @@ final class ActivityDetailModel {
 
     /// The last detail fetched, for when the cache cannot hold it (another account signed in meanwhile).
     private var fetched: ActivityDetail?
+    /// The feed's copy, to show while there is no detail.
+    private var feedCopy = ActivityFeedCopy()
     /// The track with every point that the full-screen map loaded, and the simplified one it was loaded for.
     @ObservationIgnored private var recorded: (simplified: Track, track: Track)?
     /// The heart as tapped, until the server answers.
@@ -61,8 +67,19 @@ final class ActivityDetailModel {
         self.events = events
     }
 
+    private var shown: ShownActivity? {
+        feedCopy.shown(
+            detail: repository.detail(id: id) ?? fetched,
+            card: repository.activity(id: id),
+            accountKey: repository.accountKey
+        )
+    }
+
+    /// Whether the detail is there. Until then [activity] is the feed's copy, which is not to be changed.
+    var isComplete: Bool { shown?.isComplete == true }
+
     var activity: ActivityDetail? {
-        guard var detail = repository.detail(id: id) ?? fetched else { return nil }
+        guard var detail = shown?.activity else { return nil }
         if let likeOverride {
             detail.viewerLiked = likeOverride.liked
             detail.likeCount = likeOverride.count
@@ -77,24 +94,33 @@ final class ActivityDetailModel {
         return owner == AppModel.shared.accountId
     }
 
+    /// Whether the viewer may edit the activity, delete it and add or delete photos now.
+    var canChange: Bool { isComplete && isOwner }
+
     // MARK: Loading
 
-    /// Shows the cached copy, then fetches a fresh one.
+    /// Shows the cached detail, or without one the feed's copy, then fetches a fresh one.
     func load() async {
         // The cache may drop the detail again as other activities open, so keep it here too.
         fetched = await repository.loadDetail(id: id) ?? fetched
-        if let workoutId = activity?.strength?.workoutId { await loadStrengthBlocks(workoutId) }
+        feedCopy.hold(repository.activity(id: id), accountKey: repository.accountKey)
         loading = true
         loadError = nil
         defer { loading = false }
+        // What shows already names the workout, so its sets need not wait for the activity.
+        let workoutId = activity?.strength?.workoutId
+        async let sets: Void = loadStrengthBlocks(workoutId)
         do {
             let detail = try await repository.refreshDetail(id: id)
             fetched = detail
-            if let workoutId = detail.strength?.workoutId { await loadStrengthBlocks(workoutId) }
+            await sets
+            await loadStrengthBlocks(detail.strength?.workoutId)
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not refresh the activity", error)
+            feedCopy.detailFailed(error)
             loadError = error.toActionError("could_not_load_activity")
+            await sets
         }
     }
 
@@ -112,8 +138,8 @@ final class ActivityDetailModel {
     }
 
     /// Every set of the workout behind a strength activity, once per workout.
-    private func loadStrengthBlocks(_ workoutId: String) async {
-        guard loadsStrengthSets, workoutId != strengthWorkoutId else { return }
+    private func loadStrengthBlocks(_ workoutId: String?) async {
+        guard loadsStrengthSets, let workoutId, workoutId != strengthWorkoutId else { return }
         strengthWorkoutId = workoutId
         do {
             strengthBlocks = try await AppModel.shared.api().liveStrengthWorkout(id: workoutId).blocks
@@ -181,6 +207,7 @@ final class ActivityDetailModel {
             let state = try await repository.setLiked(id: id, liked: liked)
             fetched?.viewerLiked = state.liked
             fetched?.likeCount = state.likeCount
+            feedCopy.applyLikeCount(state.likeCount, liked: state.liked)
         } catch {
             guard !isCancellation(error) else { return }
             logFailure("Could not change the like", error)
@@ -256,37 +283,62 @@ final class ActivityDetailModel {
         await uploadPhotos(items.filter { !isVideo($0) })
     }
 
-    /// Uploads the picked photos in order, as the Android client does, then shows them. Each is read only when it
-    /// is its turn, so one original is in memory at a time. After a failure the ones already sent stay.
+    /// Uploads the picked photos in order, as the Android client does, then shows them.
     func uploadPhotos(_ items: [PhotosPickerItem]) async {
-        guard !items.isEmpty else { return }
+        await send(items.indices.map { $0 + 1 }, of: items, after: FailedPhotos())
+    }
+
+    /// Sends the photos again that did not arrive.
+    func retryPhotos() async {
+        guard let failed = failedPhotos, failed.canRetry else { return }
+        await send(failed.unsent, of: failedFrom, after: failed)
+    }
+
+    /// Sends the [items] with these numbers. [before] holds the ones an earlier try failed on for good, which the
+    /// message keeps naming.
+    private func send(_ numbers: [Int], of items: [PhotosPickerItem], after before: FailedPhotos) async {
+        guard !numbers.isEmpty else { return }
         uploadingPhotos = true
+        failedPhotos = nil
         mutationError = nil
         defer { uploadingPhotos = false }
-        var uploaded = false
-        do {
-            for (index, item) in items.enumerated() {
-                guard let data = try await item.loadTransferable(type: Data.self),
-                      let file = Self.uploadFile(data: data, type: item.supportedContentTypes.first, index: index)
-                else { continue }
-                try await repository.uploadImage(activityId: id, file: file)
-                uploaded = true
-            }
-        } catch {
-            showUploadFailure(error)
+        let account = repository.accountKey
+        // Cancelled: the screen went away, and nobody waits for a message.
+        guard let failed = try? await sendPhotos(numbers, send: { @MainActor number in
+            try await self.sendPhoto(items[number - 1], number: number, account: account)
+        }) else { return }
+        let missing = failed.after(before)
+        if !missing.isEmpty {
+            failedPhotos = missing
+            failedFrom = items
         }
-        guard uploaded else { return }
+        guard failed.tooLarge.count + failed.refused.count + failed.unsent.count < numbers.count else { return }
         do {
             fetched = try await repository.refreshDetail(id: id)
         } catch {
-            showUploadFailure(error)
+            // The photos are there all the same.
+            logFailure("Could not refresh the activity after uploading images", error)
         }
     }
 
-    private func showUploadFailure(_ error: Error) {
-        guard !isCancellation(error) else { return }
-        logFailure("Could not upload images", error)
-        mutationError = error.toActionError("could_not_upload_photos")
+    /// Sends one photo. It is read only now, and again for another try, so one original is in memory at a time.
+    private func sendPhoto(_ item: PhotosPickerItem, number: Int, account: String?) async throws {
+        do {
+            let data: Data?
+            do {
+                data = try await item.loadTransferable(type: Data.self)
+            } catch {
+                throw isCancellation(error) ? error : UnreadablePhotoError(error)
+            }
+            guard let data else { throw UnreadablePhotoError() }
+            guard let file = Self.uploadFile(data: data, type: item.supportedContentTypes.first, index: number - 1)
+            else { throw KondisError("Unknown image format") }
+            guard repository.accountKey == account else { throw SignedOutError() }
+            try await repository.uploadImage(activityId: id, file: file)
+        } catch {
+            if !isCancellation(error) { logFailure("Could not upload photo \(number)", error) }
+            throw error
+        }
     }
 
     /// Deletes the removed photos, then gives the moved ones their new places, and shows the photos the server
@@ -360,6 +412,7 @@ final class ActivityDetailModel {
             }
             if let likeCount = event.likeCount {
                 fetched?.likeCount = likeCount
+                feedCopy.applyLikeCount(likeCount)
                 await repository.applyLikeCount(id: id, likeCount)
                 continue
             }

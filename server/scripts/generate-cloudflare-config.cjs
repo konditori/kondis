@@ -107,31 +107,8 @@ const removeJsoncTrailingCommas = (source) => {
 
 const parseJsonc = (source) => JSON.parse(removeJsoncTrailingCommas(stripJsoncComments(source)));
 
-const generateCloudflareConfig = ({
-  baseConfig,
-  environment,
-  hyperdriveId,
-  nodeProcessorEnabled = false,
-  demoMode = false,
-}) => {
-  const prefix = demoMode && environment === 'demo' ? baseConfig.name : `${baseConfig.name}-${environment}`;
-  const demoBaseConfig = (() => {
-    const { r2_buckets: _r2Buckets, queues: _queues, triggers: _triggers, ...config } = baseConfig;
-    return config;
-  })();
-  const commonConfig = {
-    ...(demoMode ? demoBaseConfig : baseConfig),
-    name: prefix,
-    vars: {
-      ...((demoMode ? demoBaseConfig : baseConfig).vars || {}),
-      KONDIS_CLOUD_NODE_PROCESSOR_ENABLED: nodeProcessorEnabled ? 'true' : 'false',
-      ...(demoMode ? { KONDIS_DEMO_MODE: 'true' } : {}),
-    },
-    hyperdrive: [{ binding: 'HYPERDRIVE', id: hyperdriveId }],
-    services: ((demoMode ? demoBaseConfig : baseConfig).services || []).map((service) =>
-      service.service === baseConfig.name ? { ...service, service: prefix } : service,
-    ),
-  };
+const generateCloudflareConfig = ({ baseConfig, environment, hyperdriveId, nodeProcessorEnabled = false }) => {
+  const prefix = `${baseConfig.name}-${environment}`;
 
   const queues = Object.entries(JOB_CONCURRENCY).map(([queue, concurrency]) => {
     const name = queueName(prefix, queue);
@@ -168,14 +145,14 @@ const generateCloudflareConfig = ({
     ]),
   };
 
-  if (demoMode) {
-    return {
-      ...commonConfig,
-    };
-  }
-
   return {
-    ...commonConfig,
+    ...baseConfig,
+    name: prefix,
+    vars: {
+      ...(baseConfig.vars || {}),
+      KONDIS_CLOUD_NODE_PROCESSOR_ENABLED: nodeProcessorEnabled ? 'true' : 'false',
+    },
+    hyperdrive: [{ binding: 'HYPERDRIVE', id: hyperdriveId }],
     r2_buckets: [{ binding: 'STORAGE_BUCKET', bucket_name: `${prefix}-storage` }],
     durable_objects: {
       bindings: [{ name: 'REALTIME', class_name: 'RealtimeDurableObject' }],

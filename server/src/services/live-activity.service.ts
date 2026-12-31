@@ -264,6 +264,7 @@ export class LiveService extends BaseService {
         lastSequence: activity.last_sequence,
         lastPointAt: activity.last_point_at ? new Date(activity.last_point_at).toISOString() : null,
         lastReceivedAt: activity.last_received_at ? new Date(activity.last_received_at).toISOString() : null,
+        answeredAt: new Date().toISOString(),
         route,
         athlete: athlete ?? null,
         strength: activity.progress,

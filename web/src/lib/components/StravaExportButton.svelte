@@ -29,6 +29,7 @@
   let exportState = $state<StravaExportDtoOutput | null>(null);
   let sending = $state(false);
   let poll: ReturnType<typeof setTimeout> | undefined;
+  let left = false;
 
   const status = $derived(exportState?.export?.status ?? null);
   const running = $derived(
@@ -49,10 +50,13 @@
     } else {
       notice = null;
     }
+    pollWhileRunning();
+  }
+
+  function pollWhileRunning() {
     clearTimeout(poll);
-    if (current?.status === "queued" || current?.status === "uploading") {
+    if (!left && (status === "queued" || status === "uploading"))
       poll = setTimeout(() => void load(), 3000);
-    }
   }
 
   async function load() {
@@ -64,6 +68,7 @@
       );
     } catch {
       // The button stays as it was; the next action reports any real problem.
+      pollWhileRunning();
     }
   }
 
@@ -91,7 +96,10 @@
   }
 
   onMount(() => void load());
-  onDestroy(() => clearTimeout(poll));
+  onDestroy(() => {
+    left = true;
+    clearTimeout(poll);
+  });
 </script>
 
 {#if exportState?.export?.status === "done" && exportState.export.url}

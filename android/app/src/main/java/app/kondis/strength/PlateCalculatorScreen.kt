@@ -109,11 +109,11 @@ internal fun PlateCalculatorScreen(
     val gyms = preferences.gymList()
     var page by rememberSaveable(set.id) { mutableStateOf(startPage) }
     var unit by rememberSaveable(set.id) { mutableStateOf(if (set.enteredUnit == "lb") "lb" else "kg") }
-    // A bar picked here, until the unit changes. Otherwise the exercise's own bar, else the gym's.
-    var barChoice by rememberSaveable(set.id, unit) { mutableStateOf<Double?>(null) }
     val gym = gyms.activeGym(unit)
+    // A bar picked here, until the gym changes or no longer has it. Otherwise the exercise's own bar, else the gym's.
+    var barChoice by rememberSaveable(set.id, gym.id) { mutableStateOf<Double?>(null) }
     val base = gymKit(gym, exerciseBarKg)
-    val kit = base.copy(bar = barChoice ?: base.bar)
+    val kit = base.copy(bar = barChoice?.takeIf { it in gym.bars } ?: base.bar)
     var value by rememberSaveable(set.id) {
         mutableStateOf(weightText(set.weightKg?.let(base::fromKg) ?: base.bar))
     }
@@ -127,7 +127,13 @@ internal fun PlateCalculatorScreen(
     when (val current = page) {
         GYMS_PAGE -> {
             BackHandler { page = null }
-            GymListPage(gyms, onBack = { page = null }, onOpen = { page = GYM_PAGE + it }, onSaveGyms = onSaveGyms)
+            GymListPage(
+                gyms,
+                error,
+                onBack = { page = null },
+                onOpen = { page = GYM_PAGE + it },
+                onSaveGyms = onSaveGyms,
+            )
         }
 
         null -> {
@@ -166,7 +172,7 @@ internal fun PlateCalculatorScreen(
             if (edited == null) {
                 LaunchedEffect(Unit) { page = GYMS_PAGE }
             } else {
-                GymEditPage(edited, gyms, onBack = { page = GYMS_PAGE }, onSaveGyms = onSaveGyms)
+                GymEditPage(edited, gyms, error, onBack = { page = GYMS_PAGE }, onSaveGyms = onSaveGyms)
             }
         }
     }
@@ -515,6 +521,7 @@ private fun UnitChoice(
 @Composable
 private fun GymListPage(
     gyms: List<Gym>,
+    error: ActionError?,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
     onSaveGyms: (List<Gym>) -> Unit,
@@ -533,6 +540,7 @@ private fun GymListPage(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            error?.let { ActionErrorText(it) }
             Text(tr("strength_gyms_hint"), color = Kondis.colors.textMuted)
             listOf("kg", "lb").forEach { unit ->
                 Text(
@@ -585,6 +593,7 @@ private fun GymListPage(
 private fun GymEditPage(
     gym: Gym,
     gyms: List<Gym>,
+    error: ActionError?,
     onBack: () -> Unit,
     onSaveGyms: (List<Gym>) -> Unit,
 ) {
@@ -633,6 +642,7 @@ private fun GymEditPage(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            error?.let { ActionErrorText(it) }
             OutlinedTextField(
                 name,
                 { name = it.take(60) },

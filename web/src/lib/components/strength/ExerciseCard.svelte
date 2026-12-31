@@ -1,10 +1,5 @@
 <script lang="ts">
-  import {
-    ChartNoAxesColumnIncreasing,
-    Dumbbell,
-    EllipsisVertical,
-    Plus,
-  } from "@lucide/svelte";
+  import { ChartNoAxesColumnIncreasing, Plus } from "@lucide/svelte";
   import { EnteredUnit } from "@kondis/sdk/effect";
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
@@ -29,6 +24,8 @@
     WorkoutSet,
     WorkoutStore,
   } from "#lib/workout-store.svelte.ts";
+  import { roundButton } from "./round-button.ts";
+  import RowMenu from "./RowMenu.svelte";
   import SetDisc from "./SetDisc.svelte";
   import SetKeypad from "./SetKeypad.svelte";
 
@@ -247,59 +244,50 @@
           >{t("strength_superset")}</span
         >{/if}
     </div>
-    <DropdownMenu open={menuOpen === block.id} onOpenChange={menuFor(block.id)}>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <Button
-            {...props}
-            variant="ghost"
-            shape="circle"
-            class="menu-button"
-            aria-label={t("strength_exercise_options")}
-            ><EllipsisVertical size={20} /></Button
-          >
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="bottom" align="end" class="min-w-44">
-        <!-- Kumo's own link item renders no text in this version, so the item hands its props to a plain link. -->
-        {#if exercise}
-          {@const href = `/train/exercises/${exercise.id}`}
-          <DropdownMenu.Item>
-            {#snippet child({ props }: { props: Record<string, unknown> })}
-              <a {...props} {href}>{t("strength_exercise_history")}</a>
-            {/snippet}
-          </DropdownMenu.Item>
-        {/if}
-        {#if warmups}<DropdownMenu.Item onSelect={() => store.addWarmups(block)}
-            >{warmupLabel(warmups)}</DropdownMenu.Item
-          >{/if}
-        <DropdownMenu.Item onSelect={editRest}
-          >{t("strength_rest_edit")}</DropdownMenu.Item
-        >
-        {#if nextBlock}<DropdownMenu.Item
-            onSelect={() => store.toggleSuperset(block)}
-            >{t(
-              block.supersetKey && nextBlock.supersetKey === block.supersetKey
-                ? "strength_remove_superset"
-                : "strength_superset_next",
-            )}</DropdownMenu.Item
-          >{/if}
-        <DropdownMenu.Item onSelect={onreplace}
-          >{t("strength_replace_exercise")}</DropdownMenu.Item
-        >
-        <DropdownMenu.Item onSelect={editBlockNote}
-          >{t("strength_notes")}</DropdownMenu.Item
-        >
-        <DropdownMenu.Separator />
-        <DropdownMenu.Item
-          variant="danger"
-          onSelect={() => {
-            if (confirm(t("strength_remove_exercise_confirm")))
-              store.removeBlock(block.id);
-          }}>{t("strength_remove_exercise")}</DropdownMenu.Item
-        >
-      </DropdownMenu.Content>
-    </DropdownMenu>
+    <RowMenu
+      label={t("strength_exercise_options")}
+      open={menuOpen === block.id}
+      onOpenChange={menuFor(block.id)}
+      class="min-w-44"
+    >
+      <!-- Kumo's own link item renders no text in this version, so the item hands its props to a plain link. -->
+      {#if exercise}
+        {@const href = `/train/exercises/${exercise.id}`}
+        <DropdownMenu.Item>
+          {#snippet child({ props }: { props: Record<string, unknown> })}
+            <a {...props} {href}>{t("strength_exercise_history")}</a>
+          {/snippet}
+        </DropdownMenu.Item>
+      {/if}
+      {#if warmups}<DropdownMenu.Item onSelect={() => store.addWarmups(block)}
+          >{warmupLabel(warmups)}</DropdownMenu.Item
+        >{/if}
+      <DropdownMenu.Item onSelect={editRest}
+        >{t("strength_rest_edit")}</DropdownMenu.Item
+      >
+      {#if nextBlock}<DropdownMenu.Item
+          onSelect={() => store.toggleSuperset(block)}
+          >{t(
+            block.supersetKey && nextBlock.supersetKey === block.supersetKey
+              ? "strength_remove_superset"
+              : "strength_superset_next",
+          )}</DropdownMenu.Item
+        >{/if}
+      <DropdownMenu.Item onSelect={onreplace}
+        >{t("strength_replace_exercise")}</DropdownMenu.Item
+      >
+      <DropdownMenu.Item onSelect={editBlockNote}
+        >{t("strength_notes")}</DropdownMenu.Item
+      >
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item
+        variant="danger"
+        onSelect={() => {
+          if (confirm(t("strength_remove_exercise_confirm")))
+            store.removeBlock(block.id);
+        }}>{t("strength_remove_exercise")}</DropdownMenu.Item
+      >
+    </RowMenu>
   </header>
 
   <div class="warmup-line">
@@ -378,12 +366,29 @@
           >
         {/if}
         {#if usesBar && set.weightKg}
-          <Button
-            variant="ghost"
-            shape="circle"
-            class="plates"
+          <button
+            type="button"
+            class="{roundButton} plates"
             aria-label={t("strength_plates_title")}
-            onclick={openPlates(set)}><Dumbbell size={18} /></Button
+            onclick={openPlates(set)}
+            ><svg
+              aria-hidden="true"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              ><path
+                d="M17.596 12.768a2 2 0 1 0 2.829-2.829l-1.768-1.767a2 2 0 0 0 2.828-2.829l-2.828-2.828a2 2 0 0 0-2.829 2.828l-1.767-1.768a2 2 0 1 0-2.829 2.829z"
+              /><path d="m2.5 21.5 1.4-1.4" /><path
+                d="m20.1 3.9 1.4-1.4"
+              /><path
+                d="M5.343 21.485a2 2 0 1 0 2.829-2.828l1.767 1.768a2 2 0 1 0 2.829-2.829l-6.364-6.364a2 2 0 1 0-2.829 2.829l1.768 1.767a2 2 0 0 0-2.828 2.829z"
+              /><path d="m9.6 14.4 4.8-4.8" /></svg
+            ></button
           >
         {/if}
         {#if isTimed}
@@ -435,160 +440,148 @@
               >{/if}
           </label>{/if}
         <div class="set-menu">
-          <DropdownMenu
+          <RowMenu
+            label={t("strength_set_menu")}
             open={menuOpen === set.id}
             onOpenChange={menuFor(set.id)}
+            class="min-w-56"
           >
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <Button
-                  {...props}
-                  variant="ghost"
-                  shape="circle"
-                  class="menu-button"
-                  aria-label={t("strength_set_menu")}
-                  ><EllipsisVertical size={18} /></Button
-                >
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content side="bottom" align="end" class="min-w-56">
-              {@const stats = menuOpen === set.id ? statsFor(set) : null}
-              {#if stats}
-                {@const unit = asWeightUnit(set.enteredUnit)}
-                {@const isNew =
-                  history?.e1rm == null && !history?.repsByWeight.length}
-                <DropdownMenu.Label class="text-sm"
-                  >{t("strength_stats_title")}</DropdownMenu.Label
-                >
-                <dl class="stats">
-                  {#if stats.e1rm !== null}<dt>{t("strength_e1rm_short")}</dt>
-                    <dd>{formatStrengthEstimate(stats.e1rm, unit)}</dd>{/if}
-                  {#if stats.effortE1rm !== null}<dt>
-                      {set.rir !== null
-                        ? t("strength_stats_e1rm_rir", { value: set.rir })
-                        : t("strength_stats_e1rm_rpe", {
-                            value: formatRpe(set.rpe ?? 0),
-                          })}
-                    </dt>
-                    <dd>
-                      {formatStrengthEstimate(stats.effortE1rm, unit)}
-                    </dd>{/if}
-                  {#if stats.percentOfBest !== null}<dt>
-                      {t("strength_stats_of_best")}
-                    </dt>
-                    <dd>
-                      {t("strength_stats_percent", {
-                        percent: stats.percentOfBest,
-                      })}
-                    </dd>{/if}
-                  {#if !isNew}<dt>
-                      {t("strength_stats_best_reps", {
-                        weight: formatWeightIn(
-                          set.weightKg ?? set.targetWeightKg ?? 0,
-                          unit,
-                        ),
-                      })}
-                    </dt>
-                    <dd>
-                      {stats.bestReps ?? t("strength_stats_none_yet")}
-                    </dd>{/if}
-                </dl>
-                {#if isNew}<p class="stats-note">
-                    {t("strength_stats_new_lift")}
-                  </p>{/if}
-                <DropdownMenu.Separator />
-              {/if}
-              <DropdownMenu.RadioGroup
-                value={set.kind}
-                onValueChange={(kind: string) =>
-                  store.updateSet(set, block.id, {
-                    kind: kind as WorkoutSet["kind"],
-                  })}
+            {@const stats = menuOpen === set.id ? statsFor(set) : null}
+            {#if stats}
+              {@const unit = asWeightUnit(set.enteredUnit)}
+              {@const isNew =
+                history?.e1rm == null && !history?.repsByWeight.length}
+              <DropdownMenu.Label class="text-sm"
+                >{t("strength_stats_title")}</DropdownMenu.Label
               >
-                {#each [["warmup", "strength_kind_warmup"], ["working", "strength_kind_working"], ["drop", "strength_kind_drop"]] as const as [kind, key] (kind)}
-                  <DropdownMenu.RadioItem value={kind}
-                    >{t(key)}<DropdownMenu.RadioItemIndicator
+              <dl class="stats">
+                {#if stats.e1rm !== null}<dt>{t("strength_e1rm_short")}</dt>
+                  <dd>{formatStrengthEstimate(stats.e1rm, unit)}</dd>{/if}
+                {#if stats.effortE1rm !== null}<dt>
+                    {set.rir !== null
+                      ? t("strength_stats_e1rm_rir", { value: set.rir })
+                      : t("strength_stats_e1rm_rpe", {
+                          value: formatRpe(set.rpe ?? 0),
+                        })}
+                  </dt>
+                  <dd>
+                    {formatStrengthEstimate(stats.effortE1rm, unit)}
+                  </dd>{/if}
+                {#if stats.percentOfBest !== null}<dt>
+                    {t("strength_stats_of_best")}
+                  </dt>
+                  <dd>
+                    {t("strength_stats_percent", {
+                      percent: stats.percentOfBest,
+                    })}
+                  </dd>{/if}
+                {#if !isNew}<dt>
+                    {t("strength_stats_best_reps", {
+                      weight: formatWeightIn(
+                        set.weightKg ?? set.targetWeightKg ?? 0,
+                        unit,
+                      ),
+                    })}
+                  </dt>
+                  <dd>
+                    {stats.bestReps ?? t("strength_stats_none_yet")}
+                  </dd>{/if}
+              </dl>
+              {#if isNew}<p class="stats-note">
+                  {t("strength_stats_new_lift")}
+                </p>{/if}
+              <DropdownMenu.Separator />
+            {/if}
+            <DropdownMenu.RadioGroup
+              value={set.kind}
+              onValueChange={(kind: string) =>
+                store.updateSet(set, block.id, {
+                  kind: kind as WorkoutSet["kind"],
+                })}
+            >
+              {#each [["warmup", "strength_kind_warmup"], ["working", "strength_kind_working"], ["drop", "strength_kind_drop"]] as const as [kind, key] (kind)}
+                <DropdownMenu.RadioItem value={kind}
+                  >{t(key)}<DropdownMenu.RadioItemIndicator
+                  /></DropdownMenu.RadioItem
+                >
+              {/each}
+            </DropdownMenu.RadioGroup>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onSelect={() => editSetNote(set)}
+              >{t("strength_notes")}</DropdownMenu.Item
+            >
+            {@const scale = scaleOf(set)}
+            {@const logged = scale === "rir" ? set.rir : set.rpe}
+            <DropdownMenu.Sub>
+              <DropdownMenu.SubTrigger
+                >{t(
+                  "strength_rpe_rir",
+                )}{#if set.rpe !== null || set.rir !== null}<span
+                    class="menu-value"
+                    >{effortText(setEffort(set, scale)!)}</span
+                  >{/if}</DropdownMenu.SubTrigger
+              >
+              <DropdownMenu.SubContent class="min-w-36">
+                <DropdownMenu.RadioGroup
+                  value={scale}
+                  onValueChange={(value: string) =>
+                    (pickedScale[set.id] = value as EffortScale)}
+                >
+                  <DropdownMenu.RadioItem value="rpe" closeOnSelect={false}
+                    >{t("strength_rpe")}<DropdownMenu.RadioItemIndicator
                     /></DropdownMenu.RadioItem
                   >
-                {/each}
-              </DropdownMenu.RadioGroup>
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item onSelect={() => editSetNote(set)}
-                >{t("strength_notes")}</DropdownMenu.Item
-              >
-              {@const scale = scaleOf(set)}
-              {@const logged = scale === "rir" ? set.rir : set.rpe}
-              <DropdownMenu.Sub>
-                <DropdownMenu.SubTrigger
-                  >{t(
-                    "strength_rpe_rir",
-                  )}{#if set.rpe !== null || set.rir !== null}<span
-                      class="menu-value"
-                      >{effortText(setEffort(set, scale)!)}</span
-                    >{/if}</DropdownMenu.SubTrigger
+                  <DropdownMenu.RadioItem value="rir" closeOnSelect={false}
+                    >{t("strength_rir")}<DropdownMenu.RadioItemIndicator
+                    /></DropdownMenu.RadioItem
+                  >
+                </DropdownMenu.RadioGroup>
+                <DropdownMenu.Separator />
+                <DropdownMenu.RadioGroup
+                  value={logged === null ? "off" : String(logged)}
+                  onValueChange={(value: string) =>
+                    setEffortValue(set, scale, value)}
                 >
-                <DropdownMenu.SubContent class="min-w-36">
-                  <DropdownMenu.RadioGroup
-                    value={scale}
-                    onValueChange={(value: string) =>
-                      (pickedScale[set.id] = value as EffortScale)}
+                  <DropdownMenu.RadioItem value="off"
+                    >{t("strength_off")}<DropdownMenu.RadioItemIndicator
+                    /></DropdownMenu.RadioItem
                   >
-                    <DropdownMenu.RadioItem value="rpe" closeOnSelect={false}
-                      >{t("strength_rpe")}<DropdownMenu.RadioItemIndicator
+                  {#each scale === "rir" ? RIR_VALUES : RPE_VALUES as value (value)}
+                    <DropdownMenu.RadioItem value={String(value)}
+                      >{effortText({
+                        scale,
+                        value,
+                      })}<DropdownMenu.RadioItemIndicator
                       /></DropdownMenu.RadioItem
                     >
-                    <DropdownMenu.RadioItem value="rir" closeOnSelect={false}
-                      >{t("strength_rir")}<DropdownMenu.RadioItemIndicator
-                      /></DropdownMenu.RadioItem
-                    >
-                  </DropdownMenu.RadioGroup>
-                  <DropdownMenu.Separator />
-                  <DropdownMenu.RadioGroup
-                    value={logged === null ? "off" : String(logged)}
-                    onValueChange={(value: string) =>
-                      setEffortValue(set, scale, value)}
-                  >
-                    <DropdownMenu.RadioItem value="off"
-                      >{t("strength_off")}<DropdownMenu.RadioItemIndicator
-                      /></DropdownMenu.RadioItem
-                    >
-                    {#each scale === "rir" ? RIR_VALUES : RPE_VALUES as value (value)}
-                      <DropdownMenu.RadioItem value={String(value)}
-                        >{effortText({
-                          scale,
-                          value,
-                        })}<DropdownMenu.RadioItemIndicator
-                        /></DropdownMenu.RadioItem
-                      >
-                    {/each}
-                  </DropdownMenu.RadioGroup>
-                </DropdownMenu.SubContent>
-              </DropdownMenu.Sub>
-              <!-- Max and Fail rule each other out: a set taken to the limit either made it or did not. -->
-              <DropdownMenu.CheckboxItem
-                checked={set.maxReps}
-                onCheckedChange={(checked: boolean) =>
-                  store.updateSet(set, block.id, {
-                    maxReps: checked,
-                    failed: false,
-                  })}>{t("strength_max_reps")}</DropdownMenu.CheckboxItem
-              >
-              <DropdownMenu.CheckboxItem
-                checked={set.failed}
-                onCheckedChange={(checked: boolean) =>
-                  store.updateSet(set, block.id, {
-                    failed: checked,
-                    maxReps: false,
-                  })}>{t("strength_fail")}</DropdownMenu.CheckboxItem
-              >
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item
-                variant="danger"
-                onSelect={() => store.removeSet(set.id)}
-                >{t("strength_delete_set")}</DropdownMenu.Item
-              >
-            </DropdownMenu.Content>
-          </DropdownMenu>
+                  {/each}
+                </DropdownMenu.RadioGroup>
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Sub>
+            <!-- Max and Fail rule each other out: a set taken to the limit either made it or did not. -->
+            <DropdownMenu.CheckboxItem
+              checked={set.maxReps}
+              onCheckedChange={(checked: boolean) =>
+                store.updateSet(set, block.id, {
+                  maxReps: checked,
+                  failed: false,
+                })}>{t("strength_max_reps")}</DropdownMenu.CheckboxItem
+            >
+            <DropdownMenu.CheckboxItem
+              checked={set.failed}
+              onCheckedChange={(checked: boolean) =>
+                store.updateSet(set, block.id, {
+                  failed: checked,
+                  maxReps: false,
+                })}>{t("strength_fail")}</DropdownMenu.CheckboxItem
+            >
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item
+              variant="danger"
+              onSelect={() => store.removeSet(set.id)}
+              >{t("strength_delete_set")}</DropdownMenu.Item
+            >
+          </RowMenu>
         </div>
         {#if set.note}<p class="set-note text-kumo-subtle">{set.note}</p>{/if}
       </li>

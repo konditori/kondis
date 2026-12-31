@@ -7,6 +7,7 @@ struct ProfileView: View {
     let userId: String?
 
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = ProfileModel()
 
     var body: some View {
@@ -16,10 +17,19 @@ struct ProfileView: View {
                 content
             }
             .padding(.bottom, 32)
+            // The name and the records are above the log, so its start is in view until they are scrolled away.
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .scrollView).minY > -100 } action: { model.atStart = $0 }
         }
         .background(Palette.page.ignoresSafeArea())
         .refreshable { await model.refresh(app: app) }
+        .onAppear { model.onScreen = true }
+        .onDisappear { model.onScreen = false }
+        // On each visit: the task starts again when the tab is chosen or what was opened from here is closed.
         .task(id: userId) { await model.load(app: app, id: userId) }
+        // And when the app comes back to the foreground with this on the screen.
+        .task(id: scenePhase == .active) {
+            if scenePhase == .active { await model.refreshIfOld(app: app) }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
     }

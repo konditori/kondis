@@ -25,6 +25,10 @@ export const LiveActivitySchema = z.object({
   lastSequence: z.number().int().nonnegative(),
   lastPointAt: z.string().datetime().nullable(),
   lastReceivedAt: z.string().datetime().nullable(),
+  answeredAt: z
+    .string()
+    .datetime()
+    .describe('When the server wrote this answer, by the clock that lastReceivedAt is from'),
   route: z.array(z.tuple([z.number(), z.number()])),
   athlete: SocialUserSchema.nullable().describe('Who is training. Null on share links'),
   strength: LiveStrengthProgressSchema.nullable().describe('Progress of a strength workout; null for GPS activities'),

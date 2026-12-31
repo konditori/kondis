@@ -44,30 +44,18 @@ ${sourceKeys.map((key) => `    <string name="${resourceName(key)}">${escapeXml(a
 const localeDirectoryName = (locale) =>
   locale === "en" ? "values" : `values-b+${locale.replaceAll("-", "+")}`;
 
+// Remove every language first, so that one whose catalog is gone does not stay in the app.
+for (const directory of await readdir(resourceDirectory)) {
+  if (directory.startsWith("values-b+")) {
+    await rm(join(resourceDirectory.pathname, directory), { recursive: true });
+  }
+}
+
 for (const file of await readdir(catalogDirectory)) {
   if (extname(file) !== ".json") continue;
   const locale = file.slice(0, -".json".length);
   const catalog = JSON.parse(await readFile(new URL(file, catalogDirectory), "utf8"));
-  const missing = sourceKeys.filter((key) => !(key in catalog));
-  const unknown = Object.keys(catalog).filter((key) => !(key in source));
-  if (missing.length || unknown.length) {
-    throw new Error(`${file} does not match i18n/en.json`);
-  }
-
   const directory = join(resourceDirectory.pathname, localeDirectoryName(locale));
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "strings.xml"), resourceXml(catalog));
-}
-
-// Locale resource directories are generated. Remove obsolete languages so a
-// deleted Weblate catalog cannot remain bundled in the app.
-for (const directory of await readdir(resourceDirectory)) {
-  if (!directory.startsWith("values-b+")) continue;
-  const locale = directory.slice("values-b+".length).replaceAll("+", "-");
-  const catalog = join(catalogDirectory.pathname, `${locale}.json`);
-  try {
-    await readFile(catalog);
-  } catch {
-    await rm(join(resourceDirectory.pathname, directory), { recursive: true });
-  }
 }

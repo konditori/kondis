@@ -3,7 +3,7 @@
 
   import { snapshot } from "$app/navigation";
   import type * as Micro from "effect/Micro";
-  import { tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
 
   import { Check, Search, UserPlus, Users, X } from "@lucide/svelte";
   import { Button } from "kumo-svelte/components/button";
@@ -21,6 +21,7 @@
     socialControllerSend,
     socialControllerUnfollow,
   } from "#lib/api.ts";
+  import { afterHydration, FIRST_ROWS } from "#lib/first-answer.ts";
   import { userDisplayName } from "#lib/user-name.ts";
   import { t } from "#lib/i18n.ts";
 
@@ -31,8 +32,13 @@
     ReturnType<typeof socialControllerRequests>
   >[number];
   let { data } = $props();
+  /** The people a new document came with. The first search is then done already. */
+  let first = untrack(() => data.first as Person[] | null);
+  let rows = $state(first ? FIRST_ROWS : Infinity);
+  /** All the people the document came with are in the list, so there is no search to wait for. */
+  let firstShown = false;
   let query = $state("");
-  let people = $state<Person[]>([]);
+  let people = $state<Person[]>(first ?? []);
   /** Null until they have loaded. */
   let requests = $state<RequestItem[] | null>(null);
   let loading = $state(false);
@@ -62,7 +68,10 @@
       if (value.account !== data.user?.id) return;
       saved = value;
       startY = scrollY;
-      if (query === value.query) return;
+      if (query === value.query) {
+        if (firstShown) void goToPlace(query);
+        return;
+      }
       query = value.query;
       typed = false;
     },
@@ -149,8 +158,20 @@
     }
   }
 
+  onMount(async () => {
+    const cameWithPeople = Boolean(first);
+    await afterHydration();
+    rows = Infinity;
+    // Not when another search has replaced them.
+    if (!cameWithPeople || latest) return;
+    firstShown = true;
+    void goToPlace("");
+  });
+
   $effect(() => {
-    search(typed ? SEARCH_DELAY_MS : 0);
+    const searched = first && !query;
+    first = null;
+    if (!searched) search(typed ? SEARCH_DELAY_MS : 0);
     typed = true;
     return () => latest?.abort();
   });
@@ -236,7 +257,7 @@
   <section aria-label={t("people")}>
     {#if people.length > 0}
       <LayerCard class="divide-y divide-kumo-hairline">
-        {#each people as person (person.user.id)}
+        {#each people.slice(0, rows) as person (person.user.id)}
           <article class="flex items-center gap-3 px-4 py-3">
             <UserAvatar
               name={userDisplayName(person.user)}

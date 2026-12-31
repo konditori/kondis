@@ -1,48 +1,18 @@
-/* eslint-disable unicorn/no-null -- The API takes missing metrics as JSON null, not undefined. */
 import type { ActivityDetailDtoOutput } from '@kondis/sdk';
 import type { Page } from '@playwright/test';
-import { expect, getActivity, test } from '../../browser/fixtures';
+import { createRun, expect, getActivity, headers, test } from '../../browser/fixtures';
 import { rotatedJpeg } from '../../fixtures/jpeg';
 import { png } from '../../fixtures/png';
 
-const headers = { origin: 'http://127.0.0.1:2396' };
+// A sharp screen has more pixels than the smaller size of any photo here, so the viewer asks for the originals.
+test.use({ deviceScaleFactor: 2 });
+
 const count = 8;
 
 const numberedPhotos = Array.from({ length: count }, (_, index) => ({ type: 'image/png', data: png(index + 1) }));
 
 async function createRunWithPhotos(page: Page, photos = numberedPhotos) {
-  const created = await page.request.post('/api/v1/activities', {
-    headers,
-    data: {
-      sport: 'run',
-      name: 'Run with photos',
-      description: null,
-      tags: [],
-      startedAt: new Date().toISOString(),
-      timezoneOffsetMinutes: 0,
-      metrics: {
-        elapsedTime: 1800,
-        movingTime: 1800,
-        distance: 6000,
-        elevationGain: null,
-        elevationLoss: null,
-        avgSpeed: null,
-        maxSpeed: null,
-        avgHr: null,
-        maxHr: null,
-        avgCadence: null,
-        maxCadence: null,
-        avgPower: null,
-        maxPower: null,
-        normalizedPower: null,
-        calories: null,
-      },
-      streams: [],
-      laps: [],
-    },
-  });
-  expect(created.ok(), await created.text()).toBe(true);
-  const { id } = (await created.json()) as ActivityDetailDtoOutput;
+  const { id } = await createRun(page, 'Run with photos', Date.now());
   for (const [index, { type, data }] of photos.entries()) {
     const uploaded = await page.request.post(`/api/v1/activities/${id}/images?caption=Photo ${index + 1}`, {
       headers: { ...headers, 'content-type': type },
@@ -226,6 +196,122 @@ test('keeps a rotated photo in its place when the original replaces the smaller 
   await expect(photo).toHaveAttribute('src', image.original!);
   await expect.poll(isShown).toBe(true);
   expect(await photo.boundingBox()).toEqual(before);
+});
+
+/**
+The numbers of the photos whose originals the page asks for.
+*/
+function requestedOriginals(page: Page, activity: ActivityDetailDtoOutput) {
+  const seen: number[] = [];
+  page.on('request', (request) => {
+    const index = activity.images.findIndex((image) => request.url().endsWith(image.original!));
+    if (index !== -1) {
+      seen.push(index + 1);
+    }
+  });
+  return seen;
+}
+
+const viewerPhoto = (page: Page, number: number) =>
+  page.getByRole('dialog').getByRole('img', { name: `Photo ${number}`, exact: true });
+const isShown = (page: Page, number: number) =>
+  viewerPhoto(page, number).evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0);
+// Larger than the smaller size, which is 1440 pixels wide, as every phone's photos are.
+const largePhoto = (seed: number) => ({ type: 'image/png', data: png(seed, 1920, 1440) });
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 393, height: 780 }, deviceScaleFactor: 3 });
+
+  test('leaves the original alone until it would look sharper @smoke', async ({ page }) => {
+    const activity = await createRunWithPhotos(page, [largePhoto(1), largePhoto(2)]);
+    const originals = requestedOriginals(page, activity);
+    await page.goto(`/activities/${activity.id}`);
+    await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+    await expect.poll(() => isShown(page, 1)).toBe(true);
+    await page.getByRole('dialog').getByRole('button', { name: 'Next image' }).click();
+    await expect.poll(() => isShown(page, 2)).toBe(true);
+    await page.waitForLoadState('networkidle');
+    expect(originals).toEqual([]);
+    await expect(viewerPhoto(page, 2)).toHaveAttribute('src', activity.images[1].preview!);
+
+    // A larger window, as when a phone unfolds.
+    await page.setViewportSize({ width: 900, height: 1000 });
+    await expect(viewerPhoto(page, 2)).toHaveAttribute('src', activity.images[1].original!);
+    expect(originals).toEqual([2]);
+  });
+
+  test('loads the original when the photo is zoomed in', async ({ page }) => {
+    const activity = await createRunWithPhotos(page, [largePhoto(1)]);
+    const originals = requestedOriginals(page, activity);
+    await page.goto(`/activities/${activity.id}`);
+    await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+    await expect.poll(() => isShown(page, 1)).toBe(true);
+    await page.waitForLoadState('networkidle');
+    expect(originals).toEqual([]);
+    const devtools = await page.context().newCDPSession(page);
+    await devtools.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+    await expect(viewerPhoto(page, 1)).toHaveAttribute('src', activity.images[0].original!);
+  });
+
+  test('shows the original when the smaller photo does not load @smoke', async ({ page }) => {
+    const activity = await createRunWithPhotos(page, [largePhoto(1)]);
+    await page.route(/\/activity-images\/.*\/preview$/, (route) => route.abort());
+    await page.goto(`/activities/${activity.id}`);
+    await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+    await expect(viewerPhoto(page, 1)).toHaveAttribute('src', activity.images[0].original!);
+    await expect.poll(() => isShown(page, 1)).toBe(true);
+  });
+});
+
+test('has the next photo in the viewer ready, but never ahead of the one shown @smoke', async ({ page }) => {
+  const activity = await createRunWithPhotos(page);
+  const held = Promise.withResolvers<void>();
+  await page.route(`**${activity.images[5].preview!}`, async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  const requested = requestedPhotos(page, activity);
+  await page.goto(`/activities/${activity.id}`);
+  await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+  const viewer = page.getByRole('dialog');
+  for (let number = 2; number <= 5; number++) {
+    await viewer.getByRole('button', { name: 'Next image' }).click();
+    await expect.poll(() => isShown(page, number)).toBe(true);
+  }
+  await expect.poll(() => requested).toContain(6);
+
+  await viewer.getByRole('button', { name: 'Next image' }).click();
+  await expect(viewerPhoto(page, 6)).toBeAttached();
+  await page.waitForTimeout(300);
+  expect(requested).not.toContain(7);
+  held.resolve();
+  await expect.poll(() => isShown(page, 6)).toBe(true);
+  await expect.poll(() => requested).toContain(7);
+  expect(requested).not.toContain(8);
+  expect(requested.filter((number) => number === 6)).toEqual([6]);
+});
+
+test('has the photo before ready when going backwards in the viewer @smoke', async ({ page }) => {
+  const activity = await createRunWithPhotos(page);
+  const requested = requestedPhotos(page, activity);
+  await page.goto(`/activities/${activity.id}`);
+  await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+  await expect.poll(() => isShown(page, 1)).toBe(true);
+  await page.getByRole('dialog').getByRole('button', { name: 'Previous image' }).click();
+  await expect.poll(() => isShown(page, count)).toBe(true);
+  await expect.poll(() => requested).toContain(count - 1);
+});
+
+test('loads no photo ahead when the browser asks to save data', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
+  const activity = await createRunWithPhotos(page);
+  const requested = requestedPhotos(page, activity);
+  await page.goto(`/activities/${activity.id}`);
+  await page.getByRole('button', { name: 'Photo 1', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Previous image' }).click();
+  await expect.poll(() => isShown(page, count)).toBe(true);
+  await page.waitForTimeout(300);
+  expect(requested).not.toContain(count - 1);
 });
 
 test('keeps moved and removed photos when the activity is saved again', async ({ page }) => {

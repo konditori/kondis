@@ -156,17 +156,7 @@ class TakeoutImporter(
                         shown.state == TakeoutStatus.Receiving
                 }
             if (saved != null && savedForShown == null) forget(saved)
-            val resume =
-                if (shown?.state == TakeoutStatus.Receiving) {
-                    val archive = shown.archive!!
-                    ResumeOption(
-                        name = archive.name,
-                        fileAvailable =
-                            savedForShown != null && documents.isReadable(savedForShown.uri.toUri(), archive.size),
-                    )
-                } else {
-                    null
-                }
+            val resume = resumeOption(shown, savedForShown)
             mutableState.update { current ->
                 current.copy(
                     loading = false,
@@ -279,10 +269,15 @@ class TakeoutImporter(
                 runCatching { api.cancelTakeoutImport(source.wire, import.importId) }
                     .logFailure(TAG, "Could not stop the takeout import")
                     .onFailure { error ->
+                        // The upload stopped all the same, so it can be taken up again.
+                        val saved = store.load(source)?.takeIf { it.importId == import.importId }
+                        val resume = resumeOption(import, saved)
                         mutableState.update {
                             it.copy(
                                 busy = false,
                                 notice = TakeoutNotice("strava_import_failed", reason = error.failureReason()),
+                                resume = resume,
+                                sentBytes = null,
                             )
                         }
                         return@withLock
@@ -304,6 +299,15 @@ class TakeoutImporter(
                 }
             }
         }
+    }
+
+    /** How the upload of [import] can go on, or null when the server does not wait for its archive. */
+    private suspend fun resumeOption(
+        import: TakeoutImport?,
+        saved: SavedTakeoutUpload?,
+    ): ResumeOption? {
+        val archive = import?.archive?.takeIf { import.state == TakeoutStatus.Receiving } ?: return null
+        return ResumeOption(archive.name, saved != null && documents.isReadable(saved.uri.toUri(), archive.size))
     }
 
     /** Fetches the shown import once; returns whether anything changed, or null when it could not. */

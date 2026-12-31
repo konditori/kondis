@@ -9,7 +9,7 @@ import { BadRequestError, NotFoundError, PayloadTooLargeError, type AppError } f
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { JobOf } from 'src/types/jobs';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
-import { smallAvatarPath } from 'src/utils/avatar';
+import { avatarUrl, smallAvatarPath } from 'src/utils/avatar';
 import { asErrorMessage } from 'src/utils/misc';
 
 const AVATAR_MIME_TYPE = 'image/webp';
@@ -35,13 +35,17 @@ export class UserService extends BaseService {
         firstName: updated.first_name,
         lastName: updated.last_name,
         role: updated.role,
-        avatarUrl: updated.avatar_path ? `/api/v1/users/${updated.id}/avatar` : null,
+        avatarUrl: avatarUrl(updated.id, updated.avatar_path, this.mediaBaseUrl),
         unitSystem: updated.unit_system,
       };
     });
   }
 
-  uploadAvatar(userId: string, file: BufferedUploadedFileData | undefined) {
+  uploadAvatar(
+    userId: string,
+    file: BufferedUploadedFileData | undefined,
+    path = this.storageRepository.buildUserAvatarPath(userId, this.cryptoRepository.uuid().slice(-12)),
+  ) {
     return Effect.gen(this, function* () {
       if (!file) {
         return yield* Effect.fail(new BadRequestError({ message: 'Missing profile picture' }));
@@ -54,13 +58,11 @@ export class UserService extends BaseService {
       const { data: image } = yield* fromPromise(() => this.images.transform(file.buffer, 'avatar')).pipe(
         Effect.mapError(() => new BadRequestError({ message: 'Profile picture is not a supported image' })),
       );
-      const path = this.storageRepository.buildUserAvatarPath(userId);
-      const previous = yield* this.userRepository.getAvatar(userId);
-      const previousPath = previous?.avatar_path;
       yield* this.storageRepository.write(path, image);
       const smallPath = smallAvatarPath({ avatar_path: path, avatar_size: image.length })!;
       yield* this.storeSmallAvatar(smallPath, image);
-      yield* this.userRepository.setAvatar(userId, path, AVATAR_MIME_TYPE, image.length);
+      const previous = yield* this.userRepository.setAvatar(userId, path, AVATAR_MIME_TYPE, image.length);
+      const previousPath = previous?.avatar_path;
       if (previousPath && previousPath !== path) {
         yield* this.storageRepository.delete(previousPath);
       }
@@ -68,11 +70,15 @@ export class UserService extends BaseService {
       if (previousSmallPath && previousSmallPath !== smallPath) {
         yield* this.storageRepository.delete(previousSmallPath);
       }
-      return { avatarUrl: `/api/v1/users/${userId}/avatar` };
+      return { avatarUrl: avatarUrl(userId, path, this.mediaBaseUrl) };
     });
   }
 
-  handleAvatarUpload({ userId, storagePath }: JobOf<JobName.UserAvatarUpload>): Effect.Effect<JobStatus, AppError> {
+  handleAvatarUpload({
+    userId,
+    storagePath,
+    avatarPath,
+  }: JobOf<JobName.UserAvatarUpload>): Effect.Effect<JobStatus, AppError> {
     return Effect.uninterruptible(
       Effect.gen(this, function* () {
         if (!(yield* this.userRepository.findById(userId))) {
@@ -82,7 +88,7 @@ export class UserService extends BaseService {
           return yield* this.addSmallAvatar(userId);
         }
         const buffer = yield* this.storageRepository.read(storagePath);
-        yield* this.uploadAvatar(userId, { originalname: 'profile.jpg', buffer, size: buffer.length });
+        yield* this.uploadAvatar(userId, { originalname: 'profile.jpg', buffer, size: buffer.length }, avatarPath);
         yield* this.storageRepository.delete(storagePath);
         return JobStatus.Success;
       }),
@@ -127,12 +133,11 @@ export class UserService extends BaseService {
 
   clearAvatar(userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
-      const previous = yield* this.userRepository.getAvatar(userId);
+      const previous = yield* this.userRepository.clearAvatar(userId);
       const avatarPath = previous?.avatar_path;
       if (!avatarPath) {
         return;
       }
-      yield* this.userRepository.clearAvatar(userId);
       yield* this.storageRepository.delete(avatarPath);
       const smallPath = smallAvatarPath(previous);
       if (smallPath) {

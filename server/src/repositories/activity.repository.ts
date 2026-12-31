@@ -390,10 +390,8 @@ export class ActivityRepository {
     await sql`
       WITH streams AS (${transaction.deleteFrom('activity_stream').where('activity_id', '=', id)}),
         laps AS (${transaction.deleteFrom('lap').where('activity_id', '=', id)}),
-        metrics AS (${transaction.deleteFrom('activity_metric').where('activity_id', '=', id)}),
-        efforts AS (${transaction.deleteFrom('activity_best_effort').where('activity_id', '=', id)}),
-        matches AS (${transaction.deleteFrom('activity_route_match').where('activity_id', '=', id)})
-      ${transaction.deleteFrom('activity_route_match').where('matched_activity_id', '=', id)}
+        metrics AS (${transaction.deleteFrom('activity_metric').where('activity_id', '=', id)})
+      ${transaction.deleteFrom('activity_best_effort').where('activity_id', '=', id)}
     `.execute(transaction);
     const statements = [
       sql`line AS (SELECT ${this.trackLine(input.streams)}::geometry AS geom)`,
@@ -412,6 +410,37 @@ export class ActivityRepository {
       ...this.recordingInserts(id, input.sport, input, transaction),
     ];
     await sql`WITH ${sql.join(statements)} SELECT 1`.execute(transaction);
+    // Last, because another activity on the same route waits for these rows until this transaction ends.
+    await this.deleteRouteMatches(id, transaction);
+  }
+
+  /**
+  Locks an activity that is about to be deleted and removes it from the matches of all others.
+  */
+  async removeRouteMatches(id: string, transaction: KondisTransaction): Promise<void> {
+    await transaction.selectFrom('activity').select('id').where('id', '=', id).forUpdate().execute();
+    await this.deleteRouteMatches(id, transaction);
+  }
+
+  /**
+  Removes an activity from the matches, its own and those of the activities it matched. Two activities on the same
+  route share a pair of rows, one in each direction. Each locks its rows in the same order, because otherwise either
+  could hold one row of the pair and wait for the other. The caller holds the activity's row lock, which keeps the
+  matching from writing rows of this activity.
+  */
+  private async deleteRouteMatches(id: string, transaction: KondisTransaction): Promise<void> {
+    await sql`
+      WITH locked AS MATERIALIZED (
+        SELECT activity_id, matched_activity_id
+        FROM activity_route_match
+        WHERE activity_id = ${id} OR matched_activity_id = ${id}
+        ORDER BY activity_id, matched_activity_id
+        FOR UPDATE
+      )
+      DELETE FROM activity_route_match AS stored
+      USING locked
+      WHERE stored.activity_id = locked.activity_id AND stored.matched_activity_id = locked.matched_activity_id
+    `.execute(transaction);
   }
 
   /**
@@ -1536,8 +1565,7 @@ export class ActivityRepository {
       }
 
       if (invalidatesRoutes) {
-        await trx.deleteFrom('activity_route_match').where('activity_id', '=', id).execute();
-        await trx.deleteFrom('activity_route_match').where('matched_activity_id', '=', id).execute();
+        await this.deleteRouteMatches(id, trx);
       }
       if (invalidatesBestEfforts) {
         await trx.deleteFrom('activity_best_effort').where('activity_id', '=', id).execute();

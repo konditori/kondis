@@ -102,6 +102,8 @@ import app.kondis.model.formatDuration
 import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isCyclingSport
+import app.kondis.model.isPaceSport
 import app.kondis.model.photoChanges
 import app.kondis.model.sportLabel
 import app.kondis.strength.LoggedSets
@@ -123,6 +125,7 @@ import app.kondis.ui.components.VideoPillOverlay
 import app.kondis.ui.components.VideoUploadTiles
 import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.bestEffortLabel
+import app.kondis.ui.components.rankText
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.record.ActivityTypePicker
@@ -178,6 +181,7 @@ fun ActivityDetailRoute(
         onLoadImage = viewModel::loadImage,
         onDeletePhoto = viewModel::deletePhoto,
         onRemoveVideoUpload = viewModel::removeVideoUpload,
+        onRetryPhotos = viewModel::retryPhotos,
         onVideoSource = viewModel::videoSource,
         onLoadRecordedTrack = viewModel::recordedTrack,
     )
@@ -200,13 +204,16 @@ fun ActivityDetailScreen(
     onLoadImage: LoadImage,
     onDeletePhoto: (String) -> Unit = {},
     onRemoveVideoUpload: (String) -> Unit = {},
+    onRetryPhotos: () -> Unit = {},
     onVideoSource: suspend (String) -> ActivityVideoSource? = { null },
     onLoadRecordedTrack: suspend () -> Track? = { null },
 ) {
     LaunchedEffect(state.deleted) {
         if (state.deleted) onDeleted()
     }
-    val activity = state.activity
+    // Until the detail is there, what the feed knows of the activity. What needs the detail waits for it.
+    val complete = state.activity != null
+    val activity = state.activity ?: remember(state.feedCopy) { state.feedCopy?.withoutDetail() }
     if (activity == null) {
         Column(
             modifier = Modifier.fillMaxSize().padding(20.dp),
@@ -214,11 +221,7 @@ fun ActivityDetailScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             if (state.loading) CircularProgressIndicator()
-            state.errorMessage?.let {
-                Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Text(it, modifier = Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onRefresh) { Text(tr("try_again")) }
-            }
+            state.errorMessage?.let { LoadFailure(it, onRefresh) }
         }
         return
     }
@@ -248,6 +251,7 @@ fun ActivityDetailScreen(
         item {
             DetailHeader(
                 activity = activity,
+                complete = complete,
                 units = units,
                 onBack = onBack,
                 onLoadImage = onLoadImage,
@@ -291,6 +295,9 @@ fun ActivityDetailScreen(
         }
         if (state.uploadingPhotos || state.processingPhotoIds.isNotEmpty() || state.photoError != null) {
             item { PhotoUploadStatus(state) }
+        }
+        state.failedPhotos?.let { failed ->
+            item { FailedPhotosMessage(failed, onRetryPhotos) }
         }
         if (state.isOwner && state.videoUploads.isNotEmpty()) {
             item {
@@ -393,7 +400,7 @@ fun ActivityDetailScreen(
             item {
                 RepeatedRouteCard(
                     count = activity.matchedRouteCount,
-                    cycling = isCycling(activity.sport),
+                    cycling = isCyclingSport(activity.sport),
                     onClick = { onMatchedRoutes(activity.id) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
@@ -410,11 +417,11 @@ fun ActivityDetailScreen(
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         BestEffortsTable(
                             efforts = distanceEfforts,
-                            cycling = isCycling(activity.sport),
+                            cycling = isCyclingSport(activity.sport),
                             units = units,
                             excludedFromRankings = activity.excludeFromRankings,
                             onEffortClick = { effort ->
-                                onBestEfforts(if (isCycling(activity.sport)) "ride" else "run", effort.type)
+                                onBestEfforts(if (isCyclingSport(activity.sport)) "ride" else "run", effort.type)
                             },
                             compact = maxWidth < 500.dp,
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -433,7 +440,7 @@ fun ActivityDetailScreen(
                 }
             }
         }
-        if (!isCycling(activity.sport)) {
+        if (!isCyclingSport(activity.sport)) {
             activity.analysis?.splits?.takeIf(List<*>::isNotEmpty)?.let { splits ->
                 item { SectionTitle(eyebrow = null, title = tr("splits")) }
                 item {
@@ -443,6 +450,16 @@ fun ActivityDetailScreen(
                         units = units,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
+                }
+            }
+        }
+        if (!complete) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().padding(24.dp).testTag("activity-detail-pending"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    state.errorMessage?.let { LoadFailure(it, onRefresh) } ?: CircularProgressIndicator()
                 }
             }
         }
@@ -492,6 +509,16 @@ fun ActivityDetailScreen(
             },
         )
     }
+}
+
+@Composable
+private fun LoadFailure(
+    error: ActionError,
+    onRetry: () -> Unit,
+) {
+    Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+    ActionErrorText(error, Modifier.padding(top = 12.dp))
+    TextButton(onClick = onRetry) { Text(tr("try_again")) }
 }
 
 @Composable
@@ -552,7 +579,7 @@ private fun SplitsTable(
         TableHeader {
             TableCell(tr("kilometre_abbreviation"), .85f, bold = true)
             TableCell(if (cycling) tr("speed") else tr("pace"), 1.35f, bold = true)
-            if (hasHeartRate) TableCell("HR", .8f, bold = true)
+            if (hasHeartRate) TableCell(tr("heart_rate_column"), .8f, bold = true)
             TableCell(tr("elevation_short"), .85f, bold = true)
         }
         splits.forEachIndexed { index, split ->
@@ -650,7 +677,7 @@ private fun BestEffortsTable(
                         }
                         achievement?.let {
                             Text(
-                                achievementText(effort),
+                                rankText(effort.overallRank, effort.yearRank, effort.year),
                                 modifier = Modifier.padding(top = 2.dp),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -679,7 +706,7 @@ private fun PowerBestEffortsTable(
         }
         efforts.forEach { effort ->
             val rank = if (excludedFromRankings) null else achievement(effort)
-            TableRow(onClick = {}) {
+            TableRow {
                 if (rank != null) {
                     MedalIcon(
                         tint = rankColor(rank),
@@ -713,15 +740,11 @@ private fun TableHeader(content: @Composable androidx.compose.foundation.layout.
 }
 
 @Composable
-private fun TableRow(
-    onClick: (() -> Unit)? = null,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-) {
+private fun TableRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     HorizontalDivider()
     Row(
         Modifier
             .fillMaxWidth()
-            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -741,8 +764,6 @@ private fun androidx.compose.foundation.layout.RowScope.TableCell(
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
     )
 }
-
-private fun isCycling(sport: String) = sport.contains("ride") || sport.contains("bike")
 
 private fun splitRate(
     distance: Double,
@@ -771,16 +792,6 @@ private fun achievement(effort: app.kondis.model.BestEffort): Int? =
         else -> null
     }
 
-private fun achievementText(effort: app.kondis.model.BestEffort): String =
-    when {
-        effort.overallRank == 1 -> "New best of all time"
-        effort.overallRank == 2 -> "New 2nd best of all time"
-        effort.overallRank == 3 -> "New 3rd best of all time"
-        effort.yearRank == 1 -> "New best of ${effort.year}"
-        effort.yearRank == 2 -> "New 2nd best of ${effort.year}"
-        else -> "New 3rd best of ${effort.year}"
-    }
-
 @Composable
 @ReadOnlyComposable
 private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))
@@ -788,6 +799,8 @@ private fun rankColor(rank: Int): Color = achievementColor(rank.coerceIn(1, 3))
 @Composable
 private fun DetailHeader(
     activity: ActivityDetail,
+    /** False for the feed's copy, which cannot be changed. */
+    complete: Boolean,
     units: UnitSystem,
     onBack: () -> Unit,
     onLoadImage: LoadImage,
@@ -912,7 +925,8 @@ private fun DetailHeader(
                         }
                     }
                 }
-                if (firstImage != null) {
+                // With only a pin on the map, the photo strip below the title shows them all.
+                if (hasMap && firstImage != null) {
                     val openActivityPhotos = tr("open_activity_photos")
                     Box(
                         modifier =
@@ -1061,7 +1075,6 @@ private fun DetailHeader(
             }
         }
         val metrics = activity.metrics
-        val isRun = activity.sport.contains("run")
         Column(Modifier.fillMaxWidth().background(Kondis.colors.surface)) {
             Hairline()
             StatStrip(
@@ -1079,7 +1092,7 @@ private fun DetailHeader(
                     )
                 } ?: listOf(
                     StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
-                    if (isRun) {
+                    if (isPaceSport(activity.sport)) {
                         StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
                     } else {
                         StatItem(tr("average_speed"), formatSpeed(metrics?.avgSpeed, units))
@@ -1106,8 +1119,8 @@ private fun DetailHeader(
             Hairline()
         }
         if (showMap) {
-            LaunchedEffect(activity.track) {
-                if (hasMap && recordedTrack == null) recordedTrack = onLoadRecordedTrack()
+            LaunchedEffect(activity.track, complete) {
+                if (complete && hasMap && recordedTrack == null) recordedTrack = onLoadRecordedTrack()
             }
             ActivityMapViewer(
                 track = (recordedTrack ?: activity.track).takeIf { hasMap },
@@ -1249,6 +1262,9 @@ private fun ActivityPhotoViewer(
                 pageCount = { activity.images.size },
             )
         val track = activity.track?.takeIf { it.coordinates.size > 1 }
+        // The first photo has the connection to itself. Those next to it load after it, before a swipe asks for them.
+        var firstLoaded by remember { mutableStateOf(false) }
+        val loadImage: LoadImage = { path, size -> onLoadImage(path, size).also { firstLoaded = true } }
 
         Box(
             modifier = Modifier.fillMaxSize().background(Color.Black),
@@ -1257,6 +1273,7 @@ private fun ActivityPhotoViewer(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize().padding(top = 60.dp, bottom = 76.dp),
                 pageSpacing = 16.dp,
+                beyondViewportPageCount = if (firstLoaded) 1 else 0,
             ) { page ->
                 val image = activity.images[page]
                 val photoDescription = tr(if (image.isVideo) "video_of" else "photo_of", page + 1, activity.images.size)
@@ -1265,7 +1282,7 @@ private fun ActivityPhotoViewer(
                         image = image,
                         // Settled, so a swipe that is still moving pauses the video it leaves.
                         active = pagerState.settledPage == page,
-                        onLoadImage = onLoadImage,
+                        onLoadImage = loadImage,
                         onVideoSource = onVideoSource,
                         modifier =
                             Modifier
@@ -1275,7 +1292,7 @@ private fun ActivityPhotoViewer(
                 } else {
                     ActivityImageSlide(
                         image = image,
-                        onLoadImage = onLoadImage,
+                        onLoadImage = loadImage,
                         modifier =
                             Modifier
                                 .fillMaxSize()

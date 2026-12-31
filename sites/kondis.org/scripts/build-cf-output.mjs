@@ -10,21 +10,7 @@ const workerOutput = join(outputRoot, "workers/default");
 const isPreview = process.argv.includes("--preview");
 const configUrl = pathToFileURL(join(projectRoot, "cloudflare.config.ts"));
 const { default: config } = await import(configUrl.href);
-const resolvedConfig =
-  typeof config === "function"
-    ? await config({ isPreview, mode: undefined })
-    : config;
-
-if (!resolvedConfig.worker) {
-  throw new Error("cloudflare.config.ts must define a Worker.");
-}
-if (resolvedConfig.worker.entrypoint) {
-  throw new Error(
-    "This build output script only supports assets-only Workers.",
-  );
-}
-
-const workerConfig = { ...resolvedConfig.worker };
+const workerConfig = { ...config.worker };
 if (isPreview) {
   // Previews use their own URL and cannot attach production custom domains.
   delete workerConfig.domains;
@@ -34,17 +20,7 @@ await rm(outputRoot, { recursive: true, force: true });
 await mkdir(workerOutput, { recursive: true });
 await writeFile(
   join(outputRoot, "config.json"),
-  JSON.stringify(
-    {
-      ...(resolvedConfig.accountId && { accountId: resolvedConfig.accountId }),
-      ...(resolvedConfig.complianceRegion && {
-        complianceRegion: resolvedConfig.complianceRegion,
-      }),
-      buildContext: { isPreview },
-    },
-    null,
-    2,
-  ),
+  JSON.stringify({ buildContext: { isPreview } }, null, 2),
 );
 await writeFile(
   join(workerOutput, "worker.config.json"),

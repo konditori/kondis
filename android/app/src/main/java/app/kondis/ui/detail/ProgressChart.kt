@@ -486,7 +486,7 @@ internal fun niceTicks(
             ?: (listOf(1.0, 2.0, 2.5, 5.0, 10.0).first { it * magnitude >= rough } * magnitude)
     val low = floor(min / step) * step
     val high = ceil(max / step) * step
-    val count = ((high - low) / step).toInt().coerceAtLeast(1)
+    val count = ((high - low) / step).roundToInt().coerceAtLeast(1)
     return (0..count).map { low + it * step }
 }
 

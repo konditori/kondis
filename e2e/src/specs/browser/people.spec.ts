@@ -1,7 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test as base, expect } from '../../browser/fixtures';
-
-const origin = 'http://127.0.0.1:2396';
+import { test as base, expect, origin, register, signIn } from '../../browser/fixtures';
 
 /**
 Signs in to an account of its own, and adds an Anna and a Bertil with the same last name, which other tests do not find.
@@ -12,19 +10,9 @@ const test = base.extend<{ lastName: string }>({
     const lastName = `Sought${crypto.randomUUID().slice(0, 8)}`;
     for (const firstName of ['Viewer', 'Anna', 'Bertil']) {
       const request = await playwright.request.newContext({ baseURL: origin });
-      const response = await request.post('/api/v1/auth/register', {
-        headers: { origin },
-        data: {
-          email: `people-${crypto.randomUUID()}@example.com`,
-          password: 'people-test-password',
-          firstName,
-          lastName,
-        },
-      });
-      expect(response.ok(), await response.text()).toBe(true);
+      const token = await register(request, firstName, lastName);
       if (firstName === 'Viewer') {
-        const { accessToken } = (await response.json()) as { accessToken: string };
-        await context.addCookies([{ name: 'kondis_session', value: accessToken, url: origin }]);
+        await signIn(context, token);
       }
       await request.dispose();
     }
@@ -263,19 +251,8 @@ for (const how of ['a new document', 'another tab'] as const) {
     await openSomeone(page, lastName);
 
     const request = await playwright.request.newContext({ baseURL: origin });
-    const registered = await request.post('/api/v1/auth/register', {
-      headers: { origin },
-      data: {
-        email: `people-${crypto.randomUUID()}@example.com`,
-        password: 'people-test-password',
-        firstName: 'Next',
-        lastName: 'Account',
-      },
-    });
-    expect(registered.ok(), await registered.text()).toBe(true);
-    const { accessToken } = (await registered.json()) as { accessToken: string };
+    await signIn(page.context(), await register(request, 'Next', 'Account'));
     await request.dispose();
-    await page.context().addCookies([{ name: 'kondis_session', value: accessToken, url: origin }]);
 
     if (how === 'a new document') {
       // Signing in loads one.

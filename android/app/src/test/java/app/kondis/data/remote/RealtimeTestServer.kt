@@ -2,6 +2,7 @@ package app.kondis.data.remote
 
 import android.app.Application
 import android.os.Looper
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -22,6 +23,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -41,8 +43,14 @@ class RealtimeTestServer : AutoCloseable {
     @Volatile
     var down = false
 
+    /** Answers a photo sent to the activity at [path], or null to leave that to [api]. */
+    var photos: (path: String, photo: String) -> MockResponse? = { _, _ -> null }
+
     /** Answers everything but the socket. */
     var api: (method: String, path: String) -> String? = { _, _ -> null }
+
+    /** As [api], for a test that needs more of the request than its path. */
+    var answers: (RecordedRequest) -> String? = { api(it.method, it.url.encodedPath) }
 
     private val server =
         MockWebServer().apply {
@@ -58,7 +66,17 @@ class RealtimeTestServer : AutoCloseable {
     private val client = OkHttpClient()
     private val session = SecureSessionStore(context.also { FakeAndroidKeyStore.install() })
     private val auth = ExternalAuthManager(context, session, DynamicClientRegistrar(client, json))
-    val settings = SettingsRepository(context, session)
+
+    /**
+     * Kept in a store of its own. The app's lives as long as the process, and a test that ended while its main thread
+     * was joining it leaves it locked: whoever comes later reads the settings, but never hears of a change.
+     */
+    val settings =
+        SettingsRepository(
+            context,
+            PreferenceDataStoreFactory.create { File(context.filesDir, "${UUID.randomUUID()}.preferences_pb") },
+            session,
+        )
     val apiFactory = KondisApiFactory(client, json, auth)
     private val app =
         object : LifecycleOwner {
@@ -128,8 +146,11 @@ class RealtimeTestServer : AutoCloseable {
             return MockResponse.Builder().webSocketUpgrade(socket).build()
         }
         requests += "${request.method} $path"
+        if (request.method == "POST" && path.endsWith("/images")) {
+            photos(path, request.body?.utf8().orEmpty())?.let { return it }
+        }
         if (path == "/api/v1/auth/activity-events-ticket") return ok("""{"token":"ticket","expiresAt":""}""")
-        return api(request.method, path)?.let(::ok) ?: MockResponse.Builder().code(404).build()
+        return answers(request)?.let(::ok) ?: MockResponse.Builder().code(404).build()
     }
 
     private fun ok(body: String) = MockResponse.Builder().body(body).build()

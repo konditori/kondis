@@ -15,8 +15,6 @@ services:
       KONDIS_DB_DATABASE_NAME: kondis
       KONDIS_PORT: '2295'
       KONDIS_STORAGE_DIR: /tmp/kondis-uploads
-    volumes:
-      - ./test-assets:/test-assets
     depends_on:
       database:
         condition: service_healthy
@@ -28,9 +26,6 @@ services:
     build:
       context: ../packages/postgres
       dockerfile: Dockerfile
-      args:
-        PG_MAJOR: 18
-        VECTORCHORD_TAG: 1.5.0
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_USER: postgres

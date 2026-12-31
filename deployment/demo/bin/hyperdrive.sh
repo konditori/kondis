@@ -3,10 +3,9 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 action="${1:-}"
-identifier="${2:-}"
 
 required=(CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID KONDIS_HYPERDRIVE_NAME)
-if [[ "$action" == "ensure" || "$action" == "update" ]]; then
+if [[ "$action" == ensure ]]; then
   required+=(
     KONDIS_DB_TUNNEL_HOSTNAME
     KONDIS_DB_DATABASE_NAME
@@ -23,7 +22,7 @@ for name in "${required[@]}"; do
     exit 2
   fi
 done
-if [[ "$action" == "ensure" || "$action" == "update" ]]; then
+if [[ "$action" == ensure ]]; then
   if [[ ! "$KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
     echo "KONDIS_HYPERDRIVE_CA_CERTIFICATE_ID must be a UUID without whitespace" >&2
     exit 2
@@ -56,10 +55,6 @@ find_by_name() {
     return 1
   fi
   printf '%s\n' "${matches[0]:-}"
-}
-
-name_for_id() {
-  "${cf[@]}" hyperdrive get "$1" | jq -er '.name'
 }
 
 upsert() (
@@ -112,18 +107,6 @@ case "$action" in
     id="$(find_by_name)"
     upsert "$id"
     ;;
-  update)
-    if [[ ! "$identifier" =~ ^[0-9a-fA-F]{32}$ ]]; then
-      echo "Usage: $0 update HYPERDRIVE_ID" >&2
-      exit 2
-    fi
-    existing_name="$(name_for_id "$identifier")"
-    if [[ "$existing_name" != "$KONDIS_HYPERDRIVE_NAME" ]]; then
-      echo "Refusing to update Hyperdrive $identifier named $existing_name" >&2
-      exit 1
-    fi
-    upsert "$identifier"
-    ;;
   delete)
     id="$(find_by_name)"
     if [[ -n "$id" ]]; then
@@ -131,7 +114,7 @@ case "$action" in
     fi
     ;;
   *)
-    echo "Usage: $0 {get-id|ensure|update HYPERDRIVE_ID|delete}" >&2
+    echo "Usage: $0 {get-id|ensure|delete}" >&2
     exit 2
     ;;
 esac

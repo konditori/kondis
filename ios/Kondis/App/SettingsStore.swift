@@ -33,19 +33,23 @@ final nonisolated class SettingsStore: @unchecked Sendable {
     }
 
     func load() -> AppSettings {
-        AppSettings(
-            serverUrl: defaults.string(forKey: Key.serverUrl) ?? "",
+        let serverUrl = defaults.string(forKey: Key.serverUrl)
+        return AppSettings(
+            serverUrl: serverUrl ?? "",
             unitSystem: defaults.string(forKey: Key.unitSystem).flatMap(UnitSystem.init(rawValue:)) ?? .metric,
-            accessToken: Keychain.string(Key.token),
+            // The keychain outlives the app: after it was deleted and installed again, a token without a server
+            // is left from before.
+            accessToken: serverUrl == nil ? nil : Keychain.string(Key.token),
             accountId: defaults.string(forKey: Key.accountId),
             role: defaults.string(forKey: Key.accountRole)
         )
     }
 
-    /// Saves the normalized address. A different server ends the session on the old one.
+    /// Saves the normalized address. A different server ends the session on the old one, and the first one after an
+    /// install ends any left in the keychain.
     func setServerUrl(_ raw: String) throws {
         let normalized = try ServerURL.normalize(raw)
-        if let current = defaults.string(forKey: Key.serverUrl), current != normalized {
+        if defaults.string(forKey: Key.serverUrl) != normalized {
             defaults.removeObject(forKey: Key.accountId)
             defaults.removeObject(forKey: Key.accountRole)
             Keychain.clearAll()

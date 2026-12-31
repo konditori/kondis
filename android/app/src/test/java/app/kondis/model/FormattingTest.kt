@@ -47,7 +47,9 @@ class FormattingTest {
         // 20:39 UTC on Wednesday 16 December 2026 is 21:39 in Stockholm.
         val evening = Instant.parse("2026-12-16T20:39:00Z")
         assertEquals("Wednesday Evening Run", defaultWorkoutTitle("run", evening, stockholm))
-        assertEquals("Wednesday Evening Ride", defaultWorkoutTitle("virtual_ride", evening, stockholm))
+        listOf("virtual_ride", "mountain_bike_ride", "gravel_ride", "e_bike_ride", "e_mountain_bike_ride").forEach {
+            assertEquals(it, "Wednesday Evening Ride", defaultWorkoutTitle(it, evening, stockholm))
+        }
         assertEquals(
             "Thursday Morning Workout",
             defaultWorkoutTitle("rowing", Instant.parse("2026-12-17T06:00:00Z"), stockholm),

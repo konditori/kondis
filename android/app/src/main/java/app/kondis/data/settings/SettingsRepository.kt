@@ -2,6 +2,9 @@ package app.kondis.data.settings
 
 import android.content.Context
 import android.security.NetworkSecurityPolicy
+import androidx.annotation.VisibleForTesting
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -44,13 +47,20 @@ data class AppSettings(
  */
 @Singleton
 class SettingsRepository
-    @Inject
+    @VisibleForTesting
     constructor(
-        @param:ApplicationContext private val context: Context,
+        private val context: Context,
+        private val store: DataStore<Preferences>,
         private val secureSessionStore: SecureSessionStore,
     ) {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+            secureSessionStore: SecureSessionStore,
+        ) : this(context, context.settingsDataStore, secureSessionStore)
+
         private val nonSensitiveSettings: Flow<AppSettings> =
-            context.settingsDataStore.data
+            store.data
                 .catch { error ->
                     if (error is IOException) {
                         logFailure(TAG, "Could not read settings; using the defaults", error)
@@ -86,7 +96,7 @@ class SettingsRepository
                 throw UnknownServiceException(context.tr("server_url_needs_https"))
             }
             var changed = false
-            context.settingsDataStore.edit { preferences ->
+            store.edit { preferences ->
                 if (preferences[SERVER_URL] != null && preferences[SERVER_URL] != normalized) {
                     preferences.remove(ACCOUNT_ID)
                     preferences.remove(ACCOUNT_ROLE)
@@ -105,7 +115,7 @@ class SettingsRepository
             unitSystem: UnitSystem,
             pending: Boolean = false,
         ) {
-            context.settingsDataStore.edit {
+            store.edit {
                 it[UNIT_SYSTEM] = unitSystem.name
                 if (pending) it[UNIT_SYSTEM_PENDING] = true else it.remove(UNIT_SYSTEM_PENDING)
             }
@@ -113,7 +123,7 @@ class SettingsRepository
 
         /** The units chosen here and not yet saved to the account, if any. */
         suspend fun pendingUnitSystem(): UnitSystem? {
-            val preferences = context.settingsDataStore.data.first()
+            val preferences = store.data.first()
             if (preferences[UNIT_SYSTEM_PENDING] != true) return null
             return preferences[UNIT_SYSTEM]?.let { value -> UnitSystem.entries.firstOrNull { it.name == value } }
         }
@@ -121,7 +131,7 @@ class SettingsRepository
         /** Takes the account's units ("metric" or "imperial"), unless a choice made here is still unsent. */
         suspend fun adoptAccountUnitSystem(value: String?) {
             val units = UnitSystem.fromAccount(value) ?: return
-            context.settingsDataStore.edit {
+            store.edit {
                 if (it[UNIT_SYSTEM_PENDING] != true) it[UNIT_SYSTEM] = units.name
             }
         }
@@ -130,7 +140,7 @@ class SettingsRepository
         suspend fun setAccessToken(token: String?) {
             secureSessionStore.setKondisToken(token)
             if (token == null) {
-                context.settingsDataStore.edit {
+                store.edit {
                     it.remove(ACCOUNT_ID)
                     it.remove(ACCOUNT_ROLE)
                 }
@@ -143,7 +153,7 @@ class SettingsRepository
             role: String,
         ) {
             secureSessionStore.setKondisToken(token)
-            context.settingsDataStore.edit {
+            store.edit {
                 it[ACCOUNT_ID] = accountId
                 it[ACCOUNT_ROLE] = role
             }
@@ -153,14 +163,14 @@ class SettingsRepository
             accountId: String,
             role: String,
         ) {
-            context.settingsDataStore.edit {
+            store.edit {
                 it[ACCOUNT_ID] = accountId
                 it[ACCOUNT_ROLE] = role
             }
         }
 
         suspend fun setAccountId(accountId: String) {
-            context.settingsDataStore.edit { it[ACCOUNT_ID] = accountId }
+            store.edit { it[ACCOUNT_ID] = accountId }
         }
 
         private companion object {

@@ -74,7 +74,7 @@ struct FeedView: View {
         .task { await app.recording.refreshQueued() }
         // What left the queue is an activity now.
         .onChange(of: queued.count) { before, now in
-            if now < before { Task { await model.refresh() } }
+            if now < before { Task { await model.refreshForNewActivity() } }
         }
         .task(id: model.search) { await model.searchChanged() }
         .task { await model.watchLiveStrength() }

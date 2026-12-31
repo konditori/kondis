@@ -18,6 +18,18 @@ struct SettingsStoreTests {
         #expect(throws: KondisError.self) { try store.setServerUrl("https://kondis.example.com/api/v1") }
     }
 
+    /// Deleting the app removes its settings, but not what it kept in the keychain.
+    @Test func aTokenFromBeforeAReinstallIsNoSession() throws {
+        let before = store()
+        try before.setServerUrl("https://kondis.example")
+        before.setAccessToken("left-behind")
+
+        let reinstalled = store()
+        #expect(reinstalled.load().accessToken == nil)
+        try reinstalled.setServerUrl("https://kondis.example")
+        #expect(reinstalled.load().accessToken == nil)
+    }
+
     @Test func aPendingUnitChoiceIsNotReplacedByTheAccount() {
         let store = store()
         store.setUnitSystem(.imperial, pending: true)

@@ -1985,6 +1985,54 @@
         "x-kondis-scopes": [
           "photos:write"
         ]
+      },
+      "get": {
+        "operationId": "ActivityVideoController_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The videos that are waiting to be converted, being converted, or could not be converted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityUnfinishedVideoListDto_Output"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The activity does not exist or is not yours"
+          }
+        },
+        "summary": "List the videos of one of your activities that are not ready to watch",
+        "tags": [
+          "activity-images"
+        ],
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth2": [
+              "photos:read"
+            ]
+          }
+        ],
+        "x-kondis-scopes": [
+          "photos:read"
+        ]
       }
     },
     "/activities/{activityId}/videos/{videoId}": {
@@ -6579,6 +6627,12 @@
               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
               "nullable": true
             },
+            "answeredAt": {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+              "description": "When the server wrote this answer, by the clock that lastReceivedAt is from"
+            },
             "route": {
               "type": "array",
               "items": {
@@ -6725,11 +6779,89 @@
                     "additionalProperties": false
                   }
                 },
+                "lifts": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "exerciseId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "exerciseName": {
+                        "type": "string"
+                      },
+                      "equipment": {
+                        "type": "string",
+                        "enum": [
+                          "barbell",
+                          "dumbbell",
+                          "kettlebell",
+                          "machine",
+                          "cable",
+                          "bodyweight",
+                          "other"
+                        ]
+                      },
+                      "barKg": {
+                        "type": "number",
+                        "description": "The bar the lifter loads for a barbell lift, else null",
+                        "nullable": true
+                      },
+                      "sets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "weightKg": {
+                              "type": "number",
+                              "nullable": true
+                            },
+                            "reps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "weightKg",
+                            "reps"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them"
+                      }
+                    },
+                    "required": [
+                      "exerciseId",
+                      "exerciseName",
+                      "equipment",
+                      "barKg",
+                      "sets"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Each lift with a completed set, in the order of the workout"
+                },
+                "weightUnit": {
+                  "type": "string",
+                  "enum": [
+                    "kg",
+                    "lb"
+                  ],
+                  "description": "The unit every weighted set was entered in; left out when they differ or no set had a weight"
+                },
                 "records": {
                   "type": "array",
                   "items": {
                     "type": "object",
                     "properties": {
+                      "exerciseId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
                       "exerciseName": {
                         "type": "string"
                       },
@@ -6743,6 +6875,19 @@
                       },
                       "value": {
                         "type": "number"
+                      },
+                      "previousValue": {
+                        "type": "number",
+                        "description": "The record it beat, or null the first time an exercise is done",
+                        "nullable": true
+                      },
+                      "weightKg": {
+                        "type": "number"
+                      },
+                      "reps": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
                       }
                     },
                     "required": [
@@ -6782,6 +6927,7 @@
             "lastSequence",
             "lastPointAt",
             "lastReceivedAt",
+            "answeredAt",
             "route",
             "athlete",
             "strength"
@@ -6929,6 +7075,12 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "nullable": true
           },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "description": "When the server wrote this answer, by the clock that lastReceivedAt is from"
+          },
           "route": {
             "type": "array",
             "items": {
@@ -7075,11 +7227,89 @@
                   "additionalProperties": false
                 }
               },
+              "lifts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "exerciseName": {
+                      "type": "string"
+                    },
+                    "equipment": {
+                      "type": "string",
+                      "enum": [
+                        "barbell",
+                        "dumbbell",
+                        "kettlebell",
+                        "machine",
+                        "cable",
+                        "bodyweight",
+                        "other"
+                      ]
+                    },
+                    "barKg": {
+                      "type": "number",
+                      "description": "The bar the lifter loads for a barbell lift, else null",
+                      "nullable": true
+                    },
+                    "sets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "weightKg": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "reps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "weightKg",
+                          "reps"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them"
+                    }
+                  },
+                  "required": [
+                    "exerciseId",
+                    "exerciseName",
+                    "equipment",
+                    "barKg",
+                    "sets"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Each lift with a completed set, in the order of the workout"
+              },
+              "weightUnit": {
+                "type": "string",
+                "enum": [
+                  "kg",
+                  "lb"
+                ],
+                "description": "The unit every weighted set was entered in; left out when they differ or no set had a weight"
+              },
               "records": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
+                    "exerciseId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
                     "exerciseName": {
                       "type": "string"
                     },
@@ -7093,6 +7323,19 @@
                     },
                     "value": {
                       "type": "number"
+                    },
+                    "previousValue": {
+                      "type": "number",
+                      "description": "The record it beat, or null the first time an exercise is done",
+                      "nullable": true
+                    },
+                    "weightKg": {
+                      "type": "number"
+                    },
+                    "reps": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
@@ -7132,6 +7375,7 @@
           "lastSequence",
           "lastPointAt",
           "lastReceivedAt",
+          "answeredAt",
           "route",
           "athlete",
           "strength"
@@ -17075,6 +17319,159 @@
           "filename",
           "size"
         ]
+      },
+      "ActivityUnfinishedVideoListDto_Output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "video": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video"
+                  ],
+                  "description": "A photo or a video. Servers before videos leave it out: a photo."
+                },
+                "caption": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "sortOrder": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "width": {
+                  "type": "integer",
+                  "exclusiveMinimum": true,
+                  "maximum": 9007199254740991,
+                  "nullable": true,
+                  "minimum": 0
+                },
+                "height": {
+                  "type": "integer",
+                  "exclusiveMinimum": true,
+                  "maximum": 9007199254740991,
+                  "nullable": true,
+                  "minimum": 0
+                },
+                "durationMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "A video's length in milliseconds",
+                  "nullable": true
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "uploading",
+                    "pending",
+                    "processing",
+                    "ready",
+                    "failed"
+                  ]
+                },
+                "progress": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "How much of a video is converted, from 0 to 1, while its status is processing",
+                  "nullable": true
+                },
+                "error": {
+                  "description": "Why a video could not be converted",
+                  "type": "string",
+                  "nullable": true
+                },
+                "thumbnail": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "preview": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "original": {
+                  "description": "The file as it was uploaded. Null for an API key or OAuth token without the location:read scope",
+                  "type": "string",
+                  "nullable": true
+                },
+                "video": {
+                  "description": "An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges",
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "caption",
+                "sortOrder",
+                "width",
+                "height",
+                "durationMs",
+                "status",
+                "progress",
+                "error",
+                "thumbnail",
+                "preview",
+                "original",
+                "video"
+              ],
+              "additionalProperties": false
+            },
+            "upload": {
+              "type": "object",
+              "properties": {
+                "size": {
+                  "type": "integer",
+                  "exclusiveMinimum": true,
+                  "maximum": 9007199254740991,
+                  "minimum": 0
+                },
+                "received": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Bytes stored so far: send the next chunk from here"
+                },
+                "chunkSize": {
+                  "type": "integer",
+                  "exclusiveMinimum": true,
+                  "maximum": 9007199254740991,
+                  "description": "The size of every chunk but the last",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "size",
+                "received",
+                "chunkSize"
+              ],
+              "additionalProperties": false
+            },
+            "filename": {
+              "description": "The name of the video file, as it was uploaded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "video",
+            "upload",
+            "filename"
+          ],
+          "additionalProperties": false
+        }
       },
       "UserCreateDto": {
         "type": "object",

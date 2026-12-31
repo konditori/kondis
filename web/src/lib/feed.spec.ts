@@ -3,6 +3,8 @@ import {
   addFeedActivity,
   addFeedPage,
   currentFirstPage,
+  feedDownTo,
+  feedPlace,
   firstFeedPage,
   refreshFeed,
   reloadFeed,
@@ -194,5 +196,38 @@ describe(reloadFeed.name, () => {
       ...idsOf(40, 21),
     ]);
     expect(reloaded.nextCursor).toBe("21");
+  });
+});
+
+describe(feedDownTo.name, () => {
+  const deep = () =>
+    addFeedPage(
+      { ...scrolled("21"), pageCursor: "21" },
+      page(days(20, 1), "1"),
+    );
+
+  it("is the feed as it was at a place that another visit went past", () => {
+    const place = feedPlace(scrolled("21"))!;
+
+    const { end, ...feed } = feedDownTo(deep(), place);
+
+    expect(feed).toEqual({
+      activities: days(60, 21),
+      nextCursor: "21",
+      pageCursor: "41",
+    });
+    expect(end).toEqual({ id: "day-21", startedAt: activity(21).startedAt });
+  });
+
+  it("is all of a feed that ends at the place or before it", () => {
+    const feed = scrolled("21");
+
+    expect(feedDownTo(feed, feedPlace(feed)!)).toBe(feed);
+    expect(feedDownTo(feed, feedPlace(deep())!)).toBe(feed);
+  });
+
+  it("needs no place for a feed that was not scrolled", () => {
+    expect(feedPlace(firstFeedPage(page(days(60, 41), "41")))).toBeUndefined();
+    expect(feedPlace(firstFeedPage(page(days(3, 1), null)))).toBeUndefined();
   });
 });

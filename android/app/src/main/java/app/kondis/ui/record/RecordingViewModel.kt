@@ -2,10 +2,12 @@ package app.kondis.ui.record
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
+import app.kondis.data.failureReason
 import app.kondis.data.logFailure
 import app.kondis.model.defaultWorkoutTitle
 import app.kondis.recording.EmptyRecordingException
@@ -16,7 +18,6 @@ import app.kondis.recording.RecordingMode
 import app.kondis.recording.RecordingService
 import app.kondis.recording.RecordingState
 import app.kondis.recording.TrackPoint
-import app.kondis.ui.feed.userMessage
 import app.kondis.ui.i18n.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -150,7 +151,7 @@ class RecordingViewModel
                             if (error is EmptyRecordingException) {
                                 context.tr("no_gps_trace")
                             } else {
-                                context.tr("recording_save_failed", error.userMessage())
+                                context.tr("recording_save_failed", error.failureReason())
                             },
                         )
                     }
@@ -178,9 +179,13 @@ class RecordingViewModel
 
         fun shareLive() {
             viewModelScope.launch {
-                val _ =
+                val shared =
                     runCatching { liveTracking.share() }
                         .logFailure(TAG, "Could not share live tracking")
+                        .getOrDefault(false)
+                if (!shared) {
+                    Toast.makeText(context, context.tr("live_tracking_not_shared"), Toast.LENGTH_LONG).show()
+                }
             }
         }
 

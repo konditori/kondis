@@ -1,3 +1,5 @@
+import { t } from "#lib/i18n.ts";
+
 export type AchievementEffort = {
   overallRank: number;
   yearRank: number;
@@ -9,11 +11,9 @@ export function achievementRank(effort: AchievementEffort): number {
 }
 
 export function achievementMedalLabel(rank: number): string {
-  return rank === 1
-    ? "Gold medal"
-    : rank === 2
-      ? "Silver medal"
-      : "Bronze medal";
+  return t(
+    rank === 1 ? "medal_gold" : rank === 2 ? "medal_silver" : "medal_bronze",
+  );
 }
 
 export function distinctAchievementEfforts<T extends AchievementEffort>(

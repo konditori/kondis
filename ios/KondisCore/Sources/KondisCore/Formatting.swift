@@ -47,12 +47,11 @@ public func defaultWorkoutTitle(sport: String, startedAt: Date, timeZone: TimeZo
     case 17 ... 21: "Evening"
     default: "Night"
     }
-    let activity = switch sport.lowercased() {
+    let activity = switch sport {
     case "run", "trail_run": "Run"
     case "walk", "hike": "Walk"
-    case "ride", "virtual_ride", "ebike": "Ride"
     case "swim": "Swim"
-    default: "Workout"
+    default: ActivityDetailRules.isCycling(sport) ? "Ride" : "Workout"
     }
     return "\(timeOfDay) \(activity)"
 }

@@ -18,7 +18,9 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.workDataOf
 import app.kondis.data.local.ActivityDao
 import app.kondis.data.local.ActivityDetailEntity
 import app.kondis.data.local.ActivityEntity
@@ -44,23 +46,32 @@ import app.kondis.sync.WorkoutSyncWorker
 import app.kondis.takeout.VideoCapabilities
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.URI
 import java.time.Instant
@@ -122,6 +133,12 @@ class ActivityRepository
         private var videoCapabilitiesCache: Pair<String, VideoCapabilities>? = null
 
         /**
+         * The likes on their way to the server, at most one for an activity. They are shown over the cached
+         * activities and never stored, so whatever is stored meanwhile is what shows when one fails.
+         */
+        private val unansweredLikes = MutableStateFlow(emptyList<LikeChange>())
+
+        /**
          * The likes answered, and the counts live events brought, since the app started. A request that was under
          * way meanwhile may bring the state from before one, so it applies those again.
          */
@@ -129,6 +146,9 @@ class ActivityRepository
 
         /** Held to store a like or a server's answer, so that no like falls between the two. */
         private val likeLock = Mutex()
+
+        /** Held while queued workouts are sent, so that none is sent twice at once. */
+        private val sending = Mutex()
 
         companion object {
             const val FEED_PAGE_SIZE = 20
@@ -148,13 +168,14 @@ class ActivityRepository
                 .flatMapLatest { account ->
                     if (account == null) return@flatMapLatest flowOf(CachedActivities())
                     var decoded = emptyMap<String, Pair<String, Activity?>>()
-                    limit
-                        .flatMapLatest { shown ->
+                    // An answered like is stored before it leaves [unansweredLikes], so rows read after that have it.
+                    combine(limit, unansweredLikes, ::Pair)
+                        .flatMapLatest { (shown, likes) ->
                             // One row past the limit tells whether there are more.
                             activityDao
                                 .observeActivities(account, search.trim().lowercase(), shown + 1)
-                                .map { rows -> rows.take(shown) to (rows.size > shown) }
-                        }.map { (rows, more) ->
+                                .map { rows -> Triple(rows.take(shown), rows.size > shown, likes) }
+                        }.map { (rows, more, likes) ->
                             decoded =
                                 rows.associate { row ->
                                     row.id to
@@ -163,19 +184,77 @@ class ActivityRepository
                                                 ?: (row.payload to decodeActivity(row.payload))
                                         )
                                 }
-                            CachedActivities(decoded.values.mapNotNull { it.second }, more)
+                            CachedActivities(
+                                decoded.values.mapNotNull { (_, activity) ->
+                                    activity?.let { likes.of(account, it.id)?.applyTo(it) ?: it }
+                                },
+                                more,
+                            )
                         }
                 }.flowOn(Dispatchers.Default)
 
-        fun detail(id: String): Flow<ActivityDetail?> =
-            settingsRepository.settings
-                .map { it.accountKey }
+        /** The account signed in, and each one after it; null while there is none. */
+        fun accounts(): Flow<String?> = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+
+        /**
+         * An activity's stored detail, null when there is none. Another account does not see the last one's while the
+         * database looks for its own: that query waits for the one before it, which cannot be stopped halfway.
+         */
+        fun detail(id: String): Flow<ActivityDetail?> {
+            val accounts = accounts()
+            val details =
+                accounts
+                    .flatMapLatest { account ->
+                        if (account == null) return@flatMapLatest flowOf(null to null)
+                        var decoded: Pair<ActivityDetailEntity, ActivityDetail?>? = null
+                        unansweredLikes
+                            .map { it.of(account, id) }
+                            .distinctUntilChanged()
+                            .flatMapLatest { like ->
+                                activityDao
+                                    .observeDetail(account, id)
+                                    // Room emits again when any activity's detail is stored.
+                                    .distinctUntilChanged()
+                                    .map { row -> row to like }
+                            }.map { (row, like) ->
+                                // A recording's detail takes a while to decode, and a like changes nothing else in it.
+                                decoded =
+                                    decoded?.takeIf { it.first == row }
+                                        ?: row?.let { it to decodeDetail(it.payload) }
+                                account to decoded?.second?.let { like?.applyTo(it) ?: it }
+                            }
+                    }.flowOn(Dispatchers.Default)
+            return accounts
+                .combine(details) { account, (of, detail) -> detail.takeIf { of == account } }
                 .distinctUntilChanged()
-                .flatMapLatest { account -> account?.let { activityDao.observeDetail(it, id) } ?: flowOf(null) }
-                // Room emits again when any activity's detail is stored.
-                .distinctUntilChanged()
-                .map { row -> row?.let { decodeDetail(it.payload) } }
-                .flowOn(Dispatchers.Default)
+        }
+
+        /**
+         * The feed's copy of an activity, null when there is none. It stays when the feed drops the activity, but not
+         * when the account changes. Then it goes at once: a query for the last account cannot be stopped halfway, and
+         * the next account's rows wait for it.
+         */
+        fun feedCopy(id: String): Flow<Activity?> {
+            val accounts = accounts()
+            val copies =
+                accounts
+                    .flatMapLatest { account ->
+                        if (account == null) return@flatMapLatest emptyFlow()
+                        unansweredLikes
+                            .map { it.of(account, id) }
+                            .distinctUntilChanged()
+                            .flatMapLatest { like ->
+                                activityDao
+                                    .observeActivity(account, id)
+                                    // Room emits again when any activity is stored.
+                                    .distinctUntilChanged()
+                                    .mapNotNull { row -> row?.let { decodeActivity(it.payload) } }
+                                    .map { account to (like?.applyTo(it) ?: it) }
+                            }
+                    }.onStart<Pair<String, Activity>?> { emit(null) }
+                    .flowOn(Dispatchers.Default)
+            return accounts.combine(copies) { account, copy -> copy?.takeIf { it.first == account }?.second }
+        }
 
         fun queuedWorkouts(): Flow<List<QueuedWorkout>> =
             settingsRepository.settings
@@ -287,14 +366,49 @@ class ActivityRepository
             activityDao.upsertDetail(toDetailEntity(detail, accountKey))
         }
 
+        /**
+         * Likes or unlikes. The heart and the count change at once, to the server's count when it answers, and back
+         * if it does not. Nothing happens while the activity's last like is on its way: two could reach the server
+         * in either order. The request goes on when the screen closes, which has shown the like as done.
+         */
         suspend fun setLiked(
             id: String,
             liked: Boolean,
-        ) {
+        ) = withContext(NonCancellable) {
             val account = account()
-            val api = api(account.settings)
-            val state = if (liked) api.like(id) else api.unlike(id)
-            applyLike(LikeChange(account.key, id, state.liked, state.likeCount))
+            val shown = likeOf(account.key, id, liked)
+            if (shown != null) {
+                val before = unansweredLikes.getAndUpdate { if (it.of(account.key, id) == null) it + shown else it }
+                if (before.of(account.key, id) != null) return@withContext
+            }
+            try {
+                val api = api(account.settings)
+                val state = if (liked) api.like(id) else api.unlike(id)
+                applyLike(LikeChange(account.key, id, state.liked, state.likeCount))
+            } finally {
+                if (shown != null) unansweredLikes.update { it - shown }
+            }
+        }
+
+        /** What the cached activity's likes become with the viewer's own, or null when it is not cached. */
+        private suspend fun likeOf(
+            accountKey: String,
+            id: String,
+            liked: Boolean,
+        ): LikeChange? {
+            val activity =
+                activityDao.activity(accountKey, id)?.let { decodeActivity(it.payload) }
+                    ?: activityDao.detail(accountKey, id)?.let { decodeDetail(it.payload) }?.summary()
+                    ?: return null
+            val change =
+                if (activity.viewerLiked == liked) {
+                    0
+                } else if (liked) {
+                    1
+                } else {
+                    -1
+                }
+            return LikeChange(accountKey, id, liked, (activity.likeCount + change).coerceAtLeast(0))
         }
 
         /** Stores the like count a live event brought. */
@@ -339,7 +453,11 @@ class ActivityRepository
             } while (changed != detail && !activityDao.replaceDetail(row, toDetailEntity(changed, accountKey)))
         }
 
-        suspend fun comments(id: String) = api().comments(id)
+        /** A page of an activity's comments, oldest first: the first one, or the one after [cursor]. */
+        suspend fun comments(
+            id: String,
+            cursor: String? = null,
+        ) = api().comments(id, cursor)
 
         /**
          * Posts a comment and counts it. The comment's own live event may have refreshed the activity before the
@@ -402,28 +520,41 @@ class ActivityRepository
             type: String,
         ): BestEffortHistory = api().bestEfforts(sport, type)
 
-        /** Uploads the photos in order and returns them as the server took them, most still being processed. */
+        /** Uploads the photos in order; see [sendPhotos]. */
         suspend fun uploadImages(
             activityId: String,
-            uris: List<Uri>,
-        ): List<ActivityImage> {
-            val uploaded =
-                uris.mapNotNull { uri ->
-                    val bytes =
-                        withContext(Dispatchers.IO) {
-                            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        } ?: return@mapNotNull null
-                    val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
-                    val body = bytes.toRequestBody(mimeType.toMediaType())
+            photos: List<PickedPhoto>,
+        ): SentPhotos {
+            val key = account().key
+            val sent =
+                sendPhotos(photos) { (_, uri) ->
+                    val body = readPhoto(uri)
                     // Without an extension the server names the photo after its media type instead.
                     val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { '.' in it }
-                    // Made anew for each photo: the access token may run out during a long batch.
-                    val api = apiFactory.createForLargeUploads(account().settings)
+                    // Made anew for each try: the access token may run out during a long batch.
+                    val account = accountOrNull()?.takeIf { it.key == key } ?: throw SignedOutException()
+                    val api = apiFactory.createForLargeUploads(account.settings)
                     api.uploadActivityImage(activityId, body, filename = name)
                 }
-            refreshDetail(activityId)
-            return uploaded
+            // The photos are there also when this fails. While the server is away it would only delay the message.
+            if (sent.failed.unsent.isEmpty()) {
+                runCatching { refreshDetail(activityId) }.logFailure(TAG, "Could not refresh the activity")
+            }
+            return sent
         }
+
+        private suspend fun readPhoto(uri: Uri): RequestBody =
+            withContext(Dispatchers.IO) {
+                try {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val mimeType = context.contentResolver.getType(uri) ?: "image/jpeg"
+                    bytes?.toRequestBody(mimeType.toMediaType())
+                } catch (error: IOException) {
+                    throw UnreadablePhotoException(error)
+                } catch (error: SecurityException) {
+                    throw UnreadablePhotoException(error)
+                } ?: throw UnreadablePhotoException(null)
+            }
 
         suspend fun loadActivityImage(
             path: String,
@@ -544,16 +675,55 @@ class ActivityRepository
         }
 
         /**
+         * While the server cannot be reached, WorkManager tries less and less often, in the end every five hours.
+         * Someone who opens the app should not wait for that: run this while it shows, and queued workouts are tried
+         * again at once when it opens, and when the queue changes, as after signing in.
+         */
+        suspend fun retryQueuedWorkoutsWhileShowing() {
+            val _ =
+                runCatching {
+                    queuedWorkouts()
+                        .map { workouts -> workouts.map { it.localActivityId } }
+                        .distinctUntilChanged()
+                        .collect { waiting -> if (waiting.isNotEmpty()) retryQueuedWorkouts() }
+                }.logFailure(TAG, "Could not try the queued workouts again")
+        }
+
+        /**
+         * Tries once now if the sync waits for its next try. The sync itself stays as it is, so whatever happens to
+         * this try, the workouts are sent later as if it had never been. One that has not run yet starts by itself once
+         * there is a network.
+         */
+        @VisibleForTesting
+        internal suspend fun retryQueuedWorkouts() {
+            val workManager = WorkManager.getInstance(context)
+            val sync = workManager.getWorkInfosForUniqueWorkFlow(WORKOUT_SYNC_WORK_NAME).first().singleOrNull()
+            if (sync?.state != WorkInfo.State.ENQUEUED || sync.runAttemptCount == 0) return
+            val request =
+                OneTimeWorkRequestBuilder<WorkoutSyncWorker>()
+                    .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+                    .setInputData(workDataOf(WorkoutSyncWorker.ONCE to true))
+                    .build()
+            workManager.enqueueUniqueWork(WORKOUT_RETRY_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+        }
+
+        /**
          * Returns true while a workout remains that WorkManager should retry later. One the server refused or could
          * not import stays queued with its GPX and the reason, and is only tried again on the next sync. It does not
          * keep the ones after it waiting.
          */
-        suspend fun syncQueuedWorkouts(): Boolean {
+        suspend fun syncQueuedWorkouts(): Boolean = sending.withLock { sendQueuedWorkouts() }
+
+        private suspend fun sendQueuedWorkouts(): Boolean {
             val account = accountOrNull() ?: return false
             val failed = mutableSetOf<String>()
             for (workout in activityDao.queuedWorkouts(account.key)) {
                 if (!workout.uploadStarted) {
-                    if (!File(workout.gpxPath).exists()) continue
+                    if (!File(workout.gpxPath).exists()) {
+                        noteFailure(workout.localActivityId, FileNotFoundException("The recorded file is missing"))
+                        failed += workout.localActivityId
+                        continue
+                    }
                     try {
                         apiFactory.createForLargeUploads(account.settings).uploadWorkout(workout)
                         activityDao.markUploadStarted(account.key, workout.localActivityId)
@@ -743,7 +913,7 @@ class ActivityRepository
             }.logFailure(TAG, "Could not decode a cached activity detail").getOrNull()
     }
 
-/** A like the server answered, or with [liked] null only the new count, from a live event. */
+/** A like the server answered or is about to, or with [liked] null only the new count, from a live event. */
 private data class LikeChange(
     val accountKey: String,
     val id: String,
@@ -755,12 +925,18 @@ private data class LikeChange(
     fun applyTo(detail: ActivityDetail) = detail.copy(viewerLiked = liked ?: detail.viewerLiked, likeCount = likeCount)
 }
 
+private fun List<LikeChange>.of(
+    accountKey: String,
+    id: String,
+) = find { it.accountKey == accountKey && it.id == id }
+
 private data class AccountScope(
     val key: String,
     val settings: AppSettings,
 )
 
 private const val WORKOUT_SYNC_WORK_NAME = "queued-workout-sync"
+private const val WORKOUT_RETRY_WORK_NAME = "queued-workout-retry"
 
 /** How long the server may still be trying to import a file by itself. */
 private const val SERVER_RETRIES_MS = 60_000L

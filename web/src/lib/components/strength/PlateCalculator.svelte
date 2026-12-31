@@ -88,9 +88,6 @@
   const value = $derived(Number(target.replace(",", ".")) || 0);
   const kg = $derived(fromUnit(value, unit));
   const load = $derived(loadPlates(value, bar, kit.plates, kit.collars));
-  const unitLabel = $derived(
-    t(unit === "lb" ? "strength_unit_lb" : "strength_unit_kg"),
-  );
   const sameUnit = $derived(gyms.filter((one) => one.unit === unit));
 
   function close() {
@@ -275,7 +272,7 @@
                 style:background={look.fill}
                 style:border-color={look.edge}
                 style:color={look.text}
-                aria-label={`${formatKg(plate.weight)} ${unitLabel}, ${t("strength_plate_count")}: ${plate.count ?? "∞"}`}
+                aria-label={`${formatKg(plate.weight)} ${unit}, ${t("strength_plate_count")}: ${plate.count ?? "∞"}`}
                 onclick={() => openCount(plate.weight)}
                 >{formatKg(plate.weight)}</button
               >
@@ -355,8 +352,7 @@
         {#if gym}<button
             type="button"
             class="gym-line"
-            onclick={() => (view = "setup")}
-            >{gymName(gym)} · {unitLabel}</button
+            onclick={() => (view = "setup")}>{gymName(gym)} · {unit}</button
           >{/if}
       </section>
 
@@ -376,7 +372,7 @@
               <span class="label">{t("strength_bar")}</span>
               <span class="times">× 1</span>
               {@render barGlyph()}
-              <span class="weight">{formatKg(bar)} {unitLabel}</span>
+              <span class="weight">{formatKg(bar)} {unit}</span>
             </li>
             {#each load.perSide as plate (plate.weightKg)}
               {@const look = plateLook(
@@ -394,9 +390,7 @@
                   style:color={look.text}
                   aria-hidden="true"
                 ></span>
-                <span class="weight"
-                  >{formatKg(plate.weightKg)} {unitLabel}</span
-                >
+                <span class="weight">{formatKg(plate.weightKg)} {unit}</span>
               </li>
             {/each}
             {#if kit.collars > 0}
@@ -404,7 +398,7 @@
                 <span class="label">{t("strength_collars")}</span>
                 <span class="times">× 1</span>
                 <span class="collar-glyph">{@render collarIcon()}</span>
-                <span class="weight">{formatKg(kit.collars)} {unitLabel}</span>
+                <span class="weight">{formatKg(kit.collars)} {unit}</span>
               </li>
             {/if}
           </ul>
@@ -434,7 +428,7 @@
               class="text-right text-xl font-semibold tabular-nums"
               bind:value={target}
             />
-            <InputGroup.Addon align="end">{unitLabel}</InputGroup.Addon>
+            <InputGroup.Addon align="end">{unit}</InputGroup.Addon>
           </InputGroup>
         </div>
         <Button
@@ -453,7 +447,7 @@
 {#if counting !== null}
   <Dialog
     open
-    title={`${formatKg(counting)} ${unitLabel}`}
+    title={`${formatKg(counting)} ${unit}`}
     onOpenChange={(next: boolean) => {
       if (!next) counting = null;
     }}

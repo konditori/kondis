@@ -1,0 +1,18 @@
+<!-- The face of ic_launcher_emoji for themed icons, which only show where something is drawn: the brows, eyes and mouth
+     are holes. Smaller than the emoji, since the tint has no edge to show where the face ends. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="864"
+    android:viewportHeight="864">
+    <group
+        android:pivotX="432"
+        android:pivotY="432"
+        android:scaleX="0.75"
+        android:scaleY="0.75">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M120,434a312,312 0,1 0,624 0a312,312 0,1 0,-624 0zM306,461a36,44 0,1 0,72 0a36,44 0,1 0,-72 0zM486,461a36,44 0,1 0,72 0a36,44 0,1 0,-72 0zM190,350C246,344 292,322 326,284C338,276 344,288 338,300C318,342 272,372 216,370C190,369 176,352 190,350zM674,350C618,344 572,322 538,284C526,276 520,288 526,300C546,342 592,372 648,370C674,369 688,352 674,350zM330,622C334,592 380,578 430,578C480,578 526,592 530,622C531,642 519,650 503,648C480,641 380,641 357,648C341,650 329,642 330,622z" />
+    </group>
+</vector>

@@ -73,9 +73,6 @@ export function makeHistory({ workouts = 450, seed = 1 } = {}) {
   return history;
 }
 
-const csvField = (value) =>
-  /[",\n\r]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value);
-
 /**
 A StrengthLog export of the history: one row per set, every set checked off.
 */
@@ -100,9 +97,7 @@ export function makeStrengthLog(parameters) {
             '',
             '',
             workout.feeling * 2,
-          ]
-            .map(csvField)
-            .join(','),
+          ].join(','),
         );
       }
     }

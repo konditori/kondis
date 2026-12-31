@@ -22,7 +22,7 @@ const resize = (input: Buffer, variant: ImageVariant) => {
   }
   const size = variant === 'preview' ? IMAGE_PREVIEW_SIZE : IMAGE_THUMBNAIL_SIZE;
   image.resize(size, size, { fit: 'inside', withoutEnlargement: true });
-  return (variant === 'preview' ? image.jpeg({ quality: 80 }) : image.webp({ quality: 80 })).toBuffer({
+  return (variant === 'preview' ? image.jpeg({ quality: 70 }) : image.webp({ quality: 80 })).toBuffer({
     resolveWithObject: true,
   });
 };

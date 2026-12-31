@@ -16,6 +16,7 @@ const liveActivity = {
   lastSequence: 1,
   lastPointAt: null,
   lastReceivedAt: null,
+  answeredAt: '2026-09-04T08:00:10.000Z',
   route: [],
   athlete: null,
   strength: null,
