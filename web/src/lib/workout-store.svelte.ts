@@ -204,7 +204,17 @@ export class WorkoutStore {
   }
 
   removeBlock(blockId: string) {
+    const key = this.workout.blocks.find(
+      ({ id }) => id === blockId,
+    )?.supersetKey;
     this.#push({ type: Type7.BlockDelete, id: blockId });
+    if (!key) return;
+    const superset = this.workout.blocks.filter(
+      ({ supersetKey }) => supersetKey === key,
+    );
+    // An exercise left alone is no superset.
+    if (superset.length === 1)
+      this.updateBlock(superset[0], { supersetKey: null });
   }
 
   updateBlock(block: Block, changes: Partial<Omit<Block, "id" | "sets">>) {
@@ -383,14 +393,28 @@ export class WorkoutStore {
     this.#push({ type: Type9.SetDelete, id: setId });
   }
 
-  /** Checks off every open set with the values that checking it by itself would give, and starts no rest. */
+  /**
+  Checks off every open set with the values that checking it by itself would give, and starts no rest. Returns what
+  opens them again as they were, for when the workout goes on after all.
+  */
   completeRemaining() {
+    const open = new Map<string, Partial<WorkoutSet>>();
     for (const block of this.workout.blocks) {
       for (const set of block.sets) {
-        if (set.completedAt === null)
-          this.updateSet(set, block.id, completed(set));
+        if (set.completedAt !== null) continue;
+        const { weightKg, reps } = set;
+        open.set(set.id, { completedAt: null, weightKg, reps });
+        this.updateSet(set, block.id, completed(set));
       }
     }
+    return () => {
+      for (const block of this.workout.blocks) {
+        for (const set of block.sets) {
+          const before = open.get(set.id);
+          if (before) this.updateSet(set, block.id, before);
+        }
+      }
+    };
   }
 
   /**

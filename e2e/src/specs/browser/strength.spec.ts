@@ -163,7 +163,7 @@ test('goes home when the workout was discarded while the page was offline', asyn
   }
 });
 
-test('steps a set in pounds from the weight just typed', async ({ page }) => {
+test('keeps a weight being typed, and steps a set in pounds from it', async ({ page }) => {
   const id = await startWorkout(page);
   try {
     const exerciseId = await squatId(page);
@@ -174,11 +174,22 @@ test('steps a set in pounds from the weight just typed', async ({ page }) => {
       { ...op(), type: 'set.upsert', id: crypto.randomUUID(), blockId, kind: 'working', enteredUnit: 'lb' },
     ];
     expect(await ok(page.request.post(`/api/v1/strength/workouts/${id}/ops`, { headers, data: { ops } }))).toBe(true);
+    // The page loads the workout once more when it gets its events, here in the middle of typing.
+    const typed = Promise.withResolvers<void>();
+    const reload = `**/api/v1/strength/workouts/${id}`;
+    await page.route(reload, async (route) => {
+      await typed.promise;
+      await route.continue();
+    });
+    const reloaded = page.waitForResponse(reload);
     await page.goto('/train/workout');
-    // The page loads the workout once more when it gets its events, which empties a field being typed in.
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('html[data-hydrated]')).toBeAttached();
     const weight = page.getByRole('textbox', { name: 'Weight' });
     await weight.fill('100');
+    typed.resolve();
+    await reloaded;
+    await page.waitForLoadState('networkidle');
+    await expect(weight).toHaveValue('100');
     await weight.press('ArrowUp');
     await expect(weight).toHaveValue('105');
     await weight.fill('110');

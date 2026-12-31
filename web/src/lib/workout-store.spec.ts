@@ -73,7 +73,7 @@ it("sends restored edits before edits made while the offline queue is loading", 
   }
 });
 
-it("gives the sets left at the finish their targets, like checking each one off", () => {
+it("gives the sets left at the finish their targets, like checking each one off, and can open them again", () => {
   vi.stubGlobal("fetch", () => Promise.withResolvers<Response>().promise);
   const planned = {
     kind: "working",
@@ -100,8 +100,16 @@ it("gives the sets left at the finish their targets, like checking each one off"
       ],
     },
   } as unknown as WorkoutDoc);
+  const sets = () =>
+    store.workout.blocks[0].sets.map(({ id, completedAt, weightKg, reps }) => ({
+      id,
+      completedAt,
+      weightKg,
+      reps,
+    }));
   try {
-    store.completeRemaining();
+    const before = sets();
+    const reopen = store.completeRemaining();
 
     expect(store.pending).toEqual([
       expect.objectContaining({
@@ -117,6 +125,9 @@ it("gives the sets left at the finish their targets, like checking each one off"
         reps: 8,
       }),
     ]);
+
+    reopen();
+    expect(sets()).toEqual(before);
   } finally {
     store.dispose();
     vi.unstubAllGlobals();
@@ -571,6 +582,14 @@ describe("supersets", () => {
     expect(supersets(store)).toBe("AA-");
     store.toggleSuperset(store.workout.blocks[0]);
     expect(supersets(store)).toBe("---");
+  });
+
+  it("leaves no superset of one exercise when its partner is removed", () => {
+    const store = start(["one", "one", "one"]);
+    store.removeBlock("block-1");
+    expect(supersets(store)).toBe("AA");
+    store.removeBlock("block-0");
+    expect(supersets(store)).toBe("-");
   });
 
   it("splits a superset of four into two", () => {

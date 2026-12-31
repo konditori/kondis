@@ -178,8 +178,9 @@
   ) {
     busy = true;
     finishError = null;
+    let reopen: (() => void) | undefined;
     try {
-      if (input.completeRemaining) store.completeRemaining();
+      if (input.completeRemaining) reopen = store.completeRemaining();
       await store.settle();
       const result = await runRequest(
         strengthControllerFinish(
@@ -204,6 +205,11 @@
           : "/",
       );
     } catch (cause) {
+      // The workout goes on, so the sets checked off for the finish are open again. A server that did not answer in
+      // time can have finished it, and then they stay as they are.
+      if (reopen && isRequestTimeout(cause))
+        await store.refresh().catch(() => {});
+      reopen?.();
       finishError = requestErrorMessage(cause, "strength_finish_failed");
       busy = false;
       // The next page may still be loading, and then takes the message above away with this page.
