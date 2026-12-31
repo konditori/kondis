@@ -191,12 +191,15 @@ class ActivityRepository
                         }
                 }.flowOn(Dispatchers.Default)
 
+        /** The account signed in, and each one after it; null while there is none. */
+        fun accounts(): Flow<String?> = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+
         /**
          * An activity's stored detail, null when there is none. Another account does not see the last one's while the
          * database looks for its own: that query waits for the one before it, which cannot be stopped halfway.
          */
         fun detail(id: String): Flow<ActivityDetail?> {
-            val accounts = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+            val accounts = accounts()
             val details =
                 accounts
                     .flatMapLatest { account ->
@@ -230,7 +233,7 @@ class ActivityRepository
          * the next account's rows wait for it.
          */
         fun feedCopy(id: String): Flow<Activity?> {
-            val accounts = settingsRepository.settings.map { it.accountKey }.distinctUntilChanged()
+            val accounts = accounts()
             val copies =
                 accounts
                     .flatMapLatest { account ->
@@ -448,7 +451,11 @@ class ActivityRepository
             } while (changed != detail && !activityDao.replaceDetail(row, toDetailEntity(changed, accountKey)))
         }
 
-        suspend fun comments(id: String) = api().comments(id)
+        /** A page of an activity's comments, oldest first: the first one, or the one after [cursor]. */
+        suspend fun comments(
+            id: String,
+            cursor: String? = null,
+        ) = api().comments(id, cursor)
 
         /**
          * Posts a comment and counts it. The comment's own live event may have refreshed the activity before the
