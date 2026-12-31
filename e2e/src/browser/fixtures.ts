@@ -170,6 +170,7 @@ export async function createRun(page: Pick<Page, 'request'>, name: string, start
     },
   });
   expect(response.ok(), await response.text()).toBe(true);
+  return (await response.json()) as ActivityDetailDtoOutput;
 }
 
 /**

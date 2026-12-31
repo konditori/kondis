@@ -554,7 +554,9 @@ class StrengthSyncTest {
     fun `leaving the screen right after an edit does not leave it without a sync`() {
         repeat(20) {
             val leaving = CoroutineScope(Dispatchers.Default)
-            leaving.launch { edit(++number) }
+            // Counted here: a wait that starts before the edit does would find the last one, and stop this one too soon.
+            val weight = ++number
+            leaving.launch { edit(weight) }
             await("the edit") { pending().isNotEmpty() || number in weights() }
             leaving.cancel()
             settle()

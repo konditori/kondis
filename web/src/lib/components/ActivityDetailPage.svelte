@@ -62,6 +62,12 @@
   } from "#lib/video-upload.svelte.ts";
   import { mediaAccept, splitMedia, videoCapability } from "#lib/video.ts";
   import { photoChanges, sendPhotoChanges } from "#lib/photo-edits.ts";
+  import {
+    pickedPhotos,
+    sendPhotos,
+    type FailedPhotos,
+    type PickedPhoto,
+  } from "#lib/photo-upload.ts";
   import ActivityMetrics from "#lib/components/ActivityMetrics.svelte";
   import LoggedSets from "#lib/components/strength/LoggedSets.svelte";
   import SetsEditor from "#lib/components/strength/SetsEditor.svelte";
@@ -154,6 +160,8 @@
   // Photos the server has taken but not yet made ready to show.
   let processingPhotoIds = $state<string[]>([]);
   let photoError = $state("");
+  // The photos of the last upload that are not on the activity.
+  let failedPhotos = $state.raw<FailedPhotos | null>(null);
   let stravaNotice = $state<{
     variant: "error" | "alert";
     title: string;
@@ -175,6 +183,11 @@
     return () => {
       current = false;
     };
+  });
+  // The videos the server is still converting, or could not convert, also show after the page is reloaded.
+  $effect(() => {
+    if (videoSupport.enabled && canEditCurrentActivity)
+      void videoUploads.resume(data.activity.id);
   });
   // The owner's videos still uploading or converting; once the activity shows one, its tile goes.
   const ownVideos = $derived(videoUploads.forActivity(activity.id));
@@ -762,23 +775,31 @@
 
   $effect(() => () => clearTimeout(photoPoll));
 
-  async function uploadPhotos(files: File[]) {
-    if (files.length === 0) return;
+  /** Sends the photos. `before` holds the ones an earlier try failed on for good, which the message keeps naming. */
+  async function uploadPhotos(photos: PickedPhoto[], before?: FailedPhotos) {
+    if (photos.length === 0) return;
+    // Every photo goes to this activity, also when the athlete opens another one meanwhile.
+    const { id } = activity;
     uploadingPhotos = true;
     photoError = "";
+    failedPhotos = null;
     const uploaded: string[] = [];
     try {
-      for (const file of files) {
+      const failed = await sendPhotos(photos, async (file) => {
         const image = (await runRequest(
           activityImageControllerUpload(
-            { id: activity.id, filename: file.name, body: file },
+            { id, filename: file.name, body: file },
             getSdkRequestOptions(),
           ),
         )) as unknown as ActivityImage;
         uploaded.push(image.id);
-      }
-    } catch {
-      photoError = t("could_not_upload_photos");
+      });
+      failedPhotos = {
+        ...failed,
+        tooLarge: [...(before?.tooLarge ?? []), ...failed.tooLarge],
+        refused: [...(before?.refused ?? []), ...failed.refused],
+        blocked: failed.blocked ?? before?.blocked,
+      };
     } finally {
       uploadingPhotos = false;
       if (photoInput) photoInput.value = "";
@@ -787,6 +808,30 @@
     await refreshImages();
     waitForPhotos();
   }
+
+  function photoNames(photos: PickedPhoto[]) {
+    const shown = photos.slice(0, 5).map(({ label }) => label);
+    const names = shown.join(", ");
+    const count = photos.length - shown.length;
+    return count ? t("photos_and_more", { photos: names, count }) : names;
+  }
+
+  const failedPhotosText = $derived.by(() => {
+    if (!failedPhotos) return "";
+    const { tooLarge, refused, blocked, unsent } = failedPhotos;
+    return [
+      tooLarge.length &&
+        t("photos_too_large", { photos: photoNames(tooLarge) }),
+      refused.length && t("photos_refused", { photos: photoNames(refused) }),
+      blocked &&
+        (blocked.ray
+          ? t("photo_blocked_ray", { ray: blocked.ray })
+          : t("photo_blocked")),
+      unsent.length && t("photos_not_uploaded", { photos: photoNames(unsent) }),
+    ]
+      .filter(Boolean)
+      .join(" ");
+  });
 
   /** Sends picked photos through the photo upload and videos through the chunked video upload. */
   function addMedia(files: File[]) {
@@ -801,7 +846,9 @@
         if (error) errors.push(error);
       }
     videoError = [...new Set(errors)].join(" ");
-    void uploadPhotos(images);
+    void uploadPhotos(
+      pickedPhotos(images, (number) => t("photo_number", { number })),
+    );
   }
 
   async function deleteActivity() {
@@ -847,6 +894,15 @@
       >{rank === 1 ? "PR" : rank}</small
     >
   </span>
+{/snippet}
+
+{#snippet sendPhotosAgain()}
+  <Banner.Action
+    variant="secondary"
+    onclick={() =>
+      failedPhotos && void uploadPhotos(failedPhotos.unsent, failedPhotos)}
+    >{t("try_again")}</Banner.Action
+  >
 {/snippet}
 
 {#snippet mapTypePreview(type: ActivityMapType)}
@@ -1299,6 +1355,15 @@
   {/if}
   {#if photoError}
     <div class="mt-6"><Banner variant="error" text={photoError} /></div>
+  {/if}
+  {#if failedPhotosText}
+    <div class="mt-6 wrap-anywhere">
+      <Banner
+        variant="error"
+        title={failedPhotosText}
+        action={failedPhotos?.canRetry ? sendPhotosAgain : undefined}
+      />
+    </div>
   {/if}
   {#if videoError}
     <div class="mt-6"><Banner variant="error" text={videoError} /></div>

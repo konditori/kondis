@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -29,10 +28,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -64,13 +61,13 @@ import app.kondis.ui.components.KondisButton
 import app.kondis.ui.components.KondisOutlinedButton
 import app.kondis.ui.components.KondisPanel
 import app.kondis.ui.components.LoadImage
+import app.kondis.ui.components.LoadMoreNearEnd
 import app.kondis.ui.components.StatCell
 import app.kondis.ui.components.StatItem
 import app.kondis.ui.components.UserAvatar
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
-import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -125,7 +122,12 @@ internal fun ProfileScreen(
 ) {
     val listState = rememberLazyListState()
     val months = remember(state.activities, zone) { groupByLocalMonth(state.activities, zone) }
-    LoadMoreNearEnd(listState, state, onLoadMore)
+    LoadMoreNearEnd(
+        listState,
+        shown = state.activities.size,
+        nextCursor = state.nextCursor.takeUnless { state.loading || state.loadingMore || state.loadMoreFailed },
+        onLoadMore = onLoadMore,
+    )
 
     LazyColumn(
         state = listState,
@@ -200,32 +202,6 @@ internal fun ProfileScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LoadMoreNearEnd(
-    listState: LazyListState,
-    state: ProfileUiState,
-    onLoadMore: () -> Unit,
-) {
-    LaunchedEffect(
-        listState,
-        state.activities.size,
-        state.nextCursor,
-        state.loading,
-        state.loadingMore,
-        state.loadMoreFailed,
-    ) {
-        snapshotFlow {
-            val info = listState.layoutInfo
-            (info.visibleItemsInfo.lastOrNull()?.index ?: -1) to info.totalItemsCount
-        }.distinctUntilChanged()
-            .collect { (lastVisible, total) ->
-                val more =
-                    state.nextCursor != null && !state.loading && !state.loadingMore && !state.loadMoreFailed
-                if (more && total > 0 && lastVisible >= total - 6) onLoadMore()
-            }
     }
 }
 

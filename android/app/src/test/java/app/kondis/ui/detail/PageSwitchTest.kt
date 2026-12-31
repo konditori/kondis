@@ -1,6 +1,7 @@
 package app.kondis.ui.detail
 
 import android.app.Application
+import android.net.Uri
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -235,6 +236,21 @@ class PageSwitchTest {
         compose.onNodeWithText("2 activities", substring = true).assertExists()
     }
 
+    @Test
+    fun `another account does not see the last one's matched routes`() {
+        answerMatched("a", "Lake")
+        routes.load("a")
+        server.await("the routes") { runs() == listOf("Lake") }
+        signInAsAnother()
+        val late = hold(matched("a"))
+        server.requests.clear()
+        routes.load("a")
+        awaitRequest(matched("a"))
+        assertNull(runs())
+        release(late)
+        assertEquals(listOf("Lake"), runs())
+    }
+
     // Strength best efforts
 
     private fun exercise(name: String) =
@@ -426,6 +442,22 @@ class PageSwitchTest {
         assertEquals("Bo's workout", watched.workout?.name)
     }
 
+    @Test
+    fun `another account does not see the last one's live workout`() {
+        answerLive("Anna")
+        val visit = background.launch(Dispatchers.Main) { watched.watch("Anna") }
+        server.await("the workout") { watched.workout?.name == "Anna's workout" }
+        visit.cancel()
+        signInAsAnother()
+        val late = hold(live("Anna"))
+        server.requests.clear()
+        val _ = background.launch(Dispatchers.Main) { watched.watch("Anna") }
+        awaitRequest(live("Anna"))
+        assertNull(watched.workout)
+        release(late)
+        assertEquals("Anna's workout", watched.workout?.name)
+    }
+
     // Activities
 
     private val page by lazy {
@@ -514,6 +546,69 @@ class PageSwitchTest {
         assertEquals(0, page.state.value.saves)
     }
 
+    /** Holds back what [act] asks of activity a until b is open. The server refuses it. */
+    private fun failLate(
+        path: String,
+        act: () -> Unit,
+    ) {
+        val late = hold(path)
+        server.requests.clear()
+        act()
+        awaitRequest(path)
+        page.load("b")
+        idle()
+        assertFalse(page.state.value.saving)
+        assertFalse(page.state.value.deleting)
+        release(late)
+        assertNull(page.state.value.mutationError)
+        assertNull(page.state.value.photoError)
+        open("a")
+    }
+
+    @Test
+    fun `what fails on an activity does not show on the one opened since`() {
+        answerActivity("a")
+        answerActivity("b")
+        open("a")
+        answers.remove("activities/a")
+        failLate("activities/a/like") { page.setLiked(true) }
+        failLate("activities/a") { page.update(ActivityUpdate(name = "Edited")) }
+        failLate("activities/a") { page.delete() }
+        failLate("activities/a/images/i") { page.deletePhoto("i") }
+    }
+
+    @Test
+    fun `photos that failed on an activity do not show on the one opened since`() {
+        answerActivity("a")
+        answerActivity("b")
+        open("a")
+        // There is no such photo to read.
+        page.uploadImages(listOf(Uri.parse("content://photos/1")))
+        server.await("the failure") { page.state.value.failedPhotos != null }
+        page.load("b")
+        assertNull(page.state.value.failedPhotos)
+
+        page.uploadImages(listOf(Uri.parse("content://photos/1")))
+        open("a")
+        assertNull(page.state.value.failedPhotos)
+        assertFalse(page.state.value.uploadingPhotos)
+    }
+
+    @Test
+    fun `the photos in processing are those of the activity that shows`() {
+        answerActivity("a")
+        answerActivity("b")
+        answers["activities/a/images"] = IMAGE
+        shadowOf(server.context.contentResolver).registerInputStreamSupplier(PHOTO) { byteArrayOf(1).inputStream() }
+        open("a")
+        page.uploadImages(listOf(PHOTO))
+        server.await("the photo") { page.state.value.processingPhotoIds == setOf("i") }
+        page.load("b")
+        assertEquals(emptySet<String>(), page.state.value.processingPhotoIds)
+        server.settle()
+        assertEquals(emptySet<String>(), page.state.value.processingPhotoIds)
+    }
+
     @Test
     fun `the sets of an activity's workout do not show on the one opened since`() {
         answerActivity("a", workoutId = "Anna")
@@ -534,6 +629,8 @@ class PageSwitchTest {
 
     private companion object {
         const val QUIET_MILLIS = 50L
+        val PHOTO: Uri = Uri.parse("content://photos/2")
+        const val IMAGE = """{"id":"i"}"""
         val LOADING = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
     }
 }

@@ -31,6 +31,7 @@ class MatchedRoutesViewModel
         private val mutableState = MutableStateFlow(MatchedRoutesUiState())
         val state: StateFlow<MatchedRoutesUiState> = mutableState.asStateFlow()
         private var activityId: String? = null
+        private var ownId: String? = null
         private var loadJob: Job? = null
 
         /** Called on every visit: coming back to the same activity keeps its routes on screen while they load again. */
@@ -42,8 +43,13 @@ class MatchedRoutesViewModel
             loadJob =
                 viewModelScope.launch {
                     mutableState.update { it.copy(loading = true, errorMessage = null) }
-                    runCatching { repository.matchedRoutes(id) }
-                        .logFailure(TAG, "Could not load matched routes")
+                    runCatching {
+                        val current = repository.ownId()
+                        // After signing in with another account, what is here belongs to someone else.
+                        if (current != ownId) mutableState.value = MatchedRoutesUiState(loading = true)
+                        ownId = current
+                        repository.matchedRoutes(id)
+                    }.logFailure(TAG, "Could not load matched routes")
                         .onSuccess { history -> mutableState.value = MatchedRoutesUiState(history = history) }
                         .onFailure { error ->
                             mutableState.update { it.copy(loading = false, errorMessage = error.toActionError()) }
