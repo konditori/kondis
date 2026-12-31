@@ -87,6 +87,7 @@ fun FeedRoute(
         onLiveStrengthClick = onLiveStrengthClick,
         onLoadImage = viewModel::loadImage,
         onNearTop = { viewModel.setNearTop(it, viewerId) },
+        onHide = viewModel::hide,
     )
 }
 
@@ -105,6 +106,7 @@ fun FeedScreen(
     onLiveStrengthClick: (String) -> Unit = {},
     viewerId: String? = null,
     onNearTop: (Boolean) -> Unit = {},
+    onHide: () -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
@@ -120,7 +122,7 @@ fun FeedScreen(
             try {
                 snapshotFlow { listState.firstVisibleItemIndex < NEAR_TOP }.collect { onNearTop(it) }
             } finally {
-                onNearTop(false)
+                onHide()
             }
         }
     }
