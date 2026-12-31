@@ -19,6 +19,22 @@ final class TakeoutImportModel {
         }
     }
 
+    /// Stops the uploads of an account whose session ended, and forgets its imports, so that they do not show for
+    /// the next one.
+    static func forgetAccount() {
+        for model in [strava, kondis] {
+            model.uploadTask?.cancel()
+            model.uploadTask = nil
+            model.show(nil)
+            model.failure = nil
+            model.wrongFileName = nil
+            model.tooLargeLimit = nil
+            model.sizeLimit = nil
+            model.canResume = false
+            model.loading = true
+        }
+    }
+
     /// The endpoints this screen's imports belong to.
     let source: TakeoutSource
     private(set) var loading = true
@@ -86,9 +102,8 @@ final class TakeoutImportModel {
         loading = true
         do {
             let api = try await app.api()
-            if sizeLimit == nil, let limits = try? await api.uploadCapabilities() {
-                sizeLimit = limits.takeoutArchiveBytes
-            }
+            // Asked each time: it may have changed, or be another server's.
+            if let limits = try? await api.uploadCapabilities() { sizeLimit = limits.takeoutArchiveBytes }
             let imports = try await api.takeoutImports(source).imports
             if !uploading, !starting {
                 show(takeoutImportToShow(imports, now: Date()))

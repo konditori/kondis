@@ -16,9 +16,10 @@ struct RootView: View {
         }
         .background(Palette.page.ignoresSafeArea())
         .task { await app.start() }
-        // A gateway session that expires mid-session needs the browser sign-in again; probing the server
-        // moves the sign-in screen to that step, as the Android client does when the flag turns true.
-        .onChange(of: app.reauthorizationRequired) { _, required in
+        // A gateway session that has expired needs the browser sign-in again; probing the server moves the sign-in
+        // screen to that step, as the Android client does when the flag turns true. This is the one place that does
+        // it, since each probe opens the browser.
+        .onChange(of: app.reauthorizationRequired, initial: true) { _, required in
             if required { Task { await app.checkServer(app.settings.serverUrl) } }
         }
         // Tapping a strength notification (rest over, still working out?) opens the workout, which the record

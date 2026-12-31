@@ -97,10 +97,9 @@ final class AppModel {
             await syncUnits(accountUnits: user.unitSystem)
         } catch {
             logFailure("Could not load the signed-in account", error)
-            if rejectsSession(error) { store.setAccessToken(nil) }
+            if rejectsSession(error) { endSession() }
         }
         reload()
-        if reauthorizationRequired { await checkServer(settings.serverUrl) }
     }
 
     /// Units follow the account on every device. A choice made here that never reached the account is sent
@@ -192,13 +191,20 @@ final class AppModel {
         }
     }
 
+    /// Forgets the Kondis session, and what it left that whoever signs in next must not see.
+    private func endSession() {
+        store.setAccessToken(nil)
+        StrengthNotifications.shared.cancel()
+        TakeoutImportModel.forgetAccount()
+    }
+
     func signOut() async {
         do {
             try await api().logout()
         } catch {
             logFailure("Could not sign out on the server", error)
         }
-        store.setAccessToken(nil)
+        endSession()
         ImageLoader.shared.clear()
         await externalAuth.signOut()
         loginStage = .enteringServer
