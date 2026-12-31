@@ -8,12 +8,13 @@ import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.PageResult
 import app.kondis.data.QueuedWorkout
-import app.kondis.data.failureReason
 import app.kondis.data.logFailure
 import app.kondis.data.remote.ActivityEventClient
 import app.kondis.model.Activity
 import app.kondis.strength.StrengthLiveActivity
 import app.kondis.strength.StrengthRepository
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -43,7 +44,7 @@ data class FeedUiState(
     val loadingMore: Boolean = false,
     /** Whether the server's next page failed, the last time it was asked for. */
     val pageFailed: Boolean = false,
-    val errorMessage: String? = null,
+    val errorMessage: ActionError? = null,
     val queuedWorkouts: List<QueuedWorkout> = emptyList(),
     val showSyncComplete: Boolean = false,
     val liveStrength: List<StrengthLiveActivity> = emptyList(),
@@ -55,7 +56,7 @@ private data class FeedMeta(
     val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val pageFailed: Boolean = false,
-    val errorMessage: String? = null,
+    val errorMessage: ActionError? = null,
     val syncRequested: Boolean = false,
 )
 
@@ -157,7 +158,7 @@ class FeedViewModel
                 runCatching { repository.refresh(search.value) }
                     .logFailure(TAG, "Could not refresh the feed")
                     .onSuccess { page -> page?.let(::showPage) }
-                    .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
+                    .onFailure { error -> meta.update { it.copy(errorMessage = error.toActionError()) } }
                 meta.update { it.copy(refreshing = false) }
             }
         }
@@ -295,7 +296,7 @@ class FeedViewModel
                     if (query != search.value || cursor != current.nextCursor) return@update feed
                     result.fold(
                         { feed.copy(total = it.total, nextCursor = it.nextCursor, pageFailed = false) },
-                        { feed.copy(errorMessage = it.userMessage(), pageFailed = true) },
+                        { feed.copy(errorMessage = it.toActionError(), pageFailed = true) },
                     )
                 }
             }
@@ -308,7 +309,7 @@ class FeedViewModel
             viewModelScope.launch {
                 runCatching { repository.setLiked(id, liked) }
                     .logFailure(TAG, "Could not change the like")
-                    .onFailure { error -> meta.update { it.copy(errorMessage = error.userMessage()) } }
+                    .onFailure { error -> meta.update { it.copy(errorMessage = error.toActionError()) } }
             }
         }
 
@@ -329,14 +330,6 @@ class FeedViewModel
             path: String,
             size: IntSize?,
         ): Bitmap? = repository.loadActivityImage(path, size)
-    }
-
-internal fun Throwable.userMessage(): String =
-    when (this) {
-        is java.net.ConnectException -> "Can't reach your Kondis server"
-        is java.net.UnknownHostException -> "Server hostname couldn't be resolved"
-        is java.net.SocketTimeoutException -> "The server took too long to respond"
-        else -> failureReason()
     }
 
 /** Two pages: more than fills any screen. */

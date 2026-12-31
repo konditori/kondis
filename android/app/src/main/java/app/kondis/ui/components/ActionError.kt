@@ -8,6 +8,9 @@ import androidx.compose.ui.Modifier
 import app.kondis.data.failureReason
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 /** An action that failed: [key] names the translated message, [reason] says briefly why, untranslated. */
 data class ActionError(
@@ -17,6 +20,16 @@ data class ActionError(
 
 /** The [ActionError] for a failure of the action that [key] describes. */
 fun Throwable.toActionError(key: String) = ActionError(key, failureReason())
+
+/** The [ActionError] for a page that could not be loaded: whether the server could not be reached, or refused. */
+fun Throwable.toActionError() =
+    toActionError(
+        when (this) {
+            is ConnectException, is UnknownHostException -> "error_network"
+            is SocketTimeoutException -> "error_timeout"
+            else -> "error_generic"
+        },
+    )
 
 /** The translated message of [error], with its reason in smaller type below it. */
 @Composable

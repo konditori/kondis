@@ -208,6 +208,22 @@ class ActivityDetailRealtimeTest {
     }
 
     @Test
+    fun `an activity counts as loading until the server has answered`() {
+        val answer = CountDownLatch(1)
+        val api = server.api
+        server.api = { method, path ->
+            if (path == "/api/v1/activities/a") answer.await(10, TimeUnit.SECONDS)
+            api(method, path)
+        }
+        val activity = open()
+        server.await("the request") { loads == 1 }
+        server.settle()
+        assertEquals(true, activity.state.value.loading)
+        answer.countDown()
+        server.await("the activity") { activity.state.value.activity != null && !activity.state.value.loading }
+    }
+
+    @Test
     fun `an activity that could not be loaded loads once the connection is back`() {
         server.down = true
         name = null

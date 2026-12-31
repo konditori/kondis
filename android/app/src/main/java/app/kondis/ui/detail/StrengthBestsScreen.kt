@@ -150,8 +150,8 @@ internal fun StrengthBestsScreen(
                 }
                 itemIndex++
             }
-            state.errorMessage?.let { message ->
-                item { ErrorLine(message) }
+            state.errorMessage?.let { error ->
+                item { ErrorLine(error) }
                 itemIndex++
             }
             if (detail == null) {

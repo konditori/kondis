@@ -102,6 +102,8 @@ import app.kondis.model.formatDuration
 import app.kondis.model.formatElevation
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
+import app.kondis.model.isCyclingSport
+import app.kondis.model.isPaceSport
 import app.kondis.model.photoChanges
 import app.kondis.model.sportLabel
 import app.kondis.strength.LoggedSets
@@ -123,6 +125,7 @@ import app.kondis.ui.components.VideoPillOverlay
 import app.kondis.ui.components.VideoUploadTiles
 import app.kondis.ui.components.achievementColor
 import app.kondis.ui.components.bestEffortLabel
+import app.kondis.ui.components.rankText
 import app.kondis.ui.components.sportIcon
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.record.ActivityTypePicker
@@ -397,7 +400,7 @@ fun ActivityDetailScreen(
             item {
                 RepeatedRouteCard(
                     count = activity.matchedRouteCount,
-                    cycling = isCycling(activity.sport),
+                    cycling = isCyclingSport(activity.sport),
                     onClick = { onMatchedRoutes(activity.id) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
@@ -414,11 +417,11 @@ fun ActivityDetailScreen(
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         BestEffortsTable(
                             efforts = distanceEfforts,
-                            cycling = isCycling(activity.sport),
+                            cycling = isCyclingSport(activity.sport),
                             units = units,
                             excludedFromRankings = activity.excludeFromRankings,
                             onEffortClick = { effort ->
-                                onBestEfforts(if (isCycling(activity.sport)) "ride" else "run", effort.type)
+                                onBestEfforts(if (isCyclingSport(activity.sport)) "ride" else "run", effort.type)
                             },
                             compact = maxWidth < 500.dp,
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -437,7 +440,7 @@ fun ActivityDetailScreen(
                 }
             }
         }
-        if (!isCycling(activity.sport)) {
+        if (!isCyclingSport(activity.sport)) {
             activity.analysis?.splits?.takeIf(List<*>::isNotEmpty)?.let { splits ->
                 item { SectionTitle(eyebrow = null, title = tr("splits")) }
                 item {
@@ -510,11 +513,11 @@ fun ActivityDetailScreen(
 
 @Composable
 private fun LoadFailure(
-    message: String,
+    error: ActionError,
     onRetry: () -> Unit,
 ) {
     Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-    Text(message, modifier = Modifier.padding(top = 12.dp), color = MaterialTheme.colorScheme.error)
+    ActionErrorText(error, Modifier.padding(top = 12.dp))
     TextButton(onClick = onRetry) { Text(tr("try_again")) }
 }
 
@@ -576,7 +579,7 @@ private fun SplitsTable(
         TableHeader {
             TableCell(tr("kilometre_abbreviation"), .85f, bold = true)
             TableCell(if (cycling) tr("speed") else tr("pace"), 1.35f, bold = true)
-            if (hasHeartRate) TableCell("HR", .8f, bold = true)
+            if (hasHeartRate) TableCell(tr("heart_rate_column"), .8f, bold = true)
             TableCell(tr("elevation_short"), .85f, bold = true)
         }
         splits.forEachIndexed { index, split ->
@@ -674,7 +677,7 @@ private fun BestEffortsTable(
                         }
                         achievement?.let {
                             Text(
-                                achievementText(effort),
+                                rankText(effort.overallRank, effort.yearRank, effort.year),
                                 modifier = Modifier.padding(top = 2.dp),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -703,7 +706,7 @@ private fun PowerBestEffortsTable(
         }
         efforts.forEach { effort ->
             val rank = if (excludedFromRankings) null else achievement(effort)
-            TableRow(onClick = {}) {
+            TableRow {
                 if (rank != null) {
                     MedalIcon(
                         tint = rankColor(rank),
@@ -737,15 +740,11 @@ private fun TableHeader(content: @Composable androidx.compose.foundation.layout.
 }
 
 @Composable
-private fun TableRow(
-    onClick: (() -> Unit)? = null,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-) {
+private fun TableRow(content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     HorizontalDivider()
     Row(
         Modifier
             .fillMaxWidth()
-            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
             .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -765,8 +764,6 @@ private fun androidx.compose.foundation.layout.RowScope.TableCell(
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
     )
 }
-
-private fun isCycling(sport: String) = sport.contains("ride") || sport.contains("bike")
 
 private fun splitRate(
     distance: Double,
@@ -793,16 +790,6 @@ private fun achievement(effort: app.kondis.model.BestEffort): Int? =
         effort.overallRank in 1..3 -> effort.overallRank
         effort.yearRank in 1..3 -> effort.yearRank
         else -> null
-    }
-
-private fun achievementText(effort: app.kondis.model.BestEffort): String =
-    when {
-        effort.overallRank == 1 -> "New best of all time"
-        effort.overallRank == 2 -> "New 2nd best of all time"
-        effort.overallRank == 3 -> "New 3rd best of all time"
-        effort.yearRank == 1 -> "New best of ${effort.year}"
-        effort.yearRank == 2 -> "New 2nd best of ${effort.year}"
-        else -> "New 3rd best of ${effort.year}"
     }
 
 @Composable
@@ -938,7 +925,8 @@ private fun DetailHeader(
                         }
                     }
                 }
-                if (firstImage != null) {
+                // With only a pin on the map, the photo strip below the title shows them all.
+                if (hasMap && firstImage != null) {
                     val openActivityPhotos = tr("open_activity_photos")
                     Box(
                         modifier =
@@ -1087,7 +1075,6 @@ private fun DetailHeader(
             }
         }
         val metrics = activity.metrics
-        val isRun = activity.sport.contains("run")
         Column(Modifier.fillMaxWidth().background(Kondis.colors.surface)) {
             Hairline()
             StatStrip(
@@ -1105,7 +1092,7 @@ private fun DetailHeader(
                     )
                 } ?: listOf(
                     StatItem(tr("distance"), formatDistance(metrics?.distance, units)),
-                    if (isRun) {
+                    if (isPaceSport(activity.sport)) {
                         StatItem(tr("pace"), formatPace(metrics?.avgSpeed, units))
                     } else {
                         StatItem(tr("average_speed"), formatSpeed(metrics?.avgSpeed, units))

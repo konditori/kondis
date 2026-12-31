@@ -52,6 +52,7 @@ import app.kondis.data.ActivityRepository
 import app.kondis.model.UnitSystem
 import app.kondis.model.formatDateTime
 import app.kondis.strength.LiveStrengthCard
+import app.kondis.ui.components.ActionErrorText
 import app.kondis.ui.components.ActivityCard
 import app.kondis.ui.components.Hairline
 import app.kondis.ui.components.KONDIS_LOGO
@@ -228,7 +229,7 @@ fun FeedScreen(
                             )
                         }
                     }
-                    state.errorMessage?.let { message ->
+                    state.errorMessage?.let { error ->
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -240,9 +241,14 @@ fun FeedScreen(
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.error,
                                 )
-                                Text(message, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                                ActionErrorText(error, Modifier.weight(1f))
                                 TextButton(onClick = onRefresh) { Text(tr("retry")) }
                             }
+                        }
+                    }
+                    items(state.liveStrength, key = { "live-${it.id}" }) { activity ->
+                        activity.strength?.let { progress ->
+                            LiveStrengthCard(activity, progress) { onLiveStrengthClick(progress.workoutId) }
                         }
                     }
                     if (state.activities.isEmpty() && !state.refreshing) {
@@ -276,11 +282,6 @@ fun FeedScreen(
                                 }
                             }
                         }
-                    }
-                }
-                items(state.liveStrength, key = { "live-${it.id}" }) { activity ->
-                    activity.strength?.let { progress ->
-                        LiveStrengthCard(activity, progress) { onLiveStrengthClick(progress.workoutId) }
                     }
                 }
                 items(state.activities, key = { it.id }) { activity ->

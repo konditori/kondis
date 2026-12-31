@@ -5,7 +5,8 @@ import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.logFailure
 import app.kondis.model.BestEffortHistory
-import app.kondis.ui.feed.userMessage
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +19,7 @@ import javax.inject.Inject
 data class BestEffortsUiState(
     val history: BestEffortHistory? = null,
     val loading: Boolean = true,
-    val errorMessage: String? = null,
+    val errorMessage: ActionError? = null,
 )
 
 @HiltViewModel
@@ -61,7 +62,7 @@ class BestEffortsViewModel
                                             if (it.type == type) it else it.copy(type = type, efforts = emptyList())
                                         },
                                     loading = false,
-                                    errorMessage = error.userMessage(),
+                                    errorMessage = error.toActionError(),
                                 )
                             }
                         }

@@ -32,7 +32,9 @@ import androidx.lifecycle.viewModelScope
 import app.kondis.data.SocialRepository
 import app.kondis.data.logFailure
 import app.kondis.model.PersonSearchResult
-import app.kondis.ui.feed.userMessage
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.ActionErrorText
+import app.kondis.ui.components.toActionError
 import app.kondis.ui.i18n.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -47,7 +49,7 @@ data class PeopleUiState(
     val query: String = "",
     val people: List<PersonSearchResult> = emptyList(),
     val loading: Boolean = false,
-    val error: String? = null,
+    val error: ActionError? = null,
 )
 
 @HiltViewModel
@@ -83,7 +85,7 @@ class PeopleViewModel
                     runCatching { repository.searchPeople(query) }
                         .logFailure(TAG, "Could not search people")
                         .onSuccess { mutableState.value = mutableState.value.copy(people = it) }
-                        .onFailure { mutableState.value = mutableState.value.copy(error = it.userMessage()) }
+                        .onFailure { mutableState.value = mutableState.value.copy(error = it.toActionError()) }
                     mutableState.value = mutableState.value.copy(loading = false)
                 }
         }
@@ -101,7 +103,7 @@ class PeopleViewModel
                 }.logFailure(TAG, "Could not change the follow")
                     // Another search may have been typed meanwhile.
                     .onSuccess { if (query == state.value.query) mutableState.value = state.value.copy(people = it) }
-                    .onFailure { mutableState.value = mutableState.value.copy(error = it.userMessage()) }
+                    .onFailure { mutableState.value = mutableState.value.copy(error = it.toActionError()) }
             }
         }
     }
@@ -125,7 +127,7 @@ fun PeopleRoute(
             singleLine = true,
             label = { Text(tr("search_by_name")) },
         )
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
+        state.error?.let { ActionErrorText(it, Modifier.padding(top = 12.dp)) }
         if (state.loading) CircularProgressIndicator(modifier = Modifier.padding(20.dp))
         LazyColumn(
             contentPadding = PaddingValues(vertical = 12.dp),

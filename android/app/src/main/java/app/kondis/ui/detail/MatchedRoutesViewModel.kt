@@ -5,7 +5,8 @@ import androidx.lifecycle.viewModelScope
 import app.kondis.data.ActivityRepository
 import app.kondis.data.logFailure
 import app.kondis.model.MatchedRouteHistory
-import app.kondis.ui.feed.userMessage
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +19,7 @@ import javax.inject.Inject
 data class MatchedRoutesUiState(
     val history: MatchedRouteHistory? = null,
     val loading: Boolean = false,
-    val errorMessage: String? = null,
+    val errorMessage: ActionError? = null,
 )
 
 @HiltViewModel
@@ -51,7 +52,7 @@ class MatchedRoutesViewModel
                     }.logFailure(TAG, "Could not load matched routes")
                         .onSuccess { history -> mutableState.value = MatchedRoutesUiState(history = history) }
                         .onFailure { error ->
-                            mutableState.update { it.copy(loading = false, errorMessage = error.userMessage()) }
+                            mutableState.update { it.copy(loading = false, errorMessage = error.toActionError()) }
                         }
                 }
         }

@@ -156,7 +156,3 @@ func powerDurationLabel(_ type: String) -> String {
     let unit = parts.unit == "h" ? "hour" : parts.unit == "m" ? "minute" : "second"
     return "\(parts.amount) \(unit)\(parts.amount == "1" ? "" : "s")"
 }
-
-public func rankDescription(_ rank: Int) -> String {
-    rank == 1 ? "personal record for the year" : "number \(rank) for the year"
-}

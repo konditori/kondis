@@ -51,6 +51,7 @@ import app.kondis.model.formatDuration
 import app.kondis.model.formatPace
 import app.kondis.model.formatSpeed
 import app.kondis.model.groupByLocalMonth
+import app.kondis.model.isPaceSport
 import app.kondis.model.localStart
 import app.kondis.strength.estimateIn
 import app.kondis.strength.weightIn
@@ -144,7 +145,7 @@ internal fun ProfileScreen(
 
             person == null -> {
                 item(key = "error") {
-                    Message(tr("profile_unavailable"), state.errorMessage ?: tr("person_not_found"))
+                    Message(tr("profile_unavailable"), tr(state.errorMessage?.key ?: "person_not_found"))
                 }
             }
 
@@ -290,11 +291,7 @@ private fun ProfileHeader(
         }
         state.actionError?.let { ActionErrorText(it, Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp)) }
         if (person != null && state.errorMessage != null) {
-            Text(
-                state.errorMessage,
-                Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp),
-                color = Kondis.colors.danger,
-            )
+            ActionErrorText(state.errorMessage, Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp))
         }
     }
 }
@@ -529,7 +526,7 @@ private fun logColumns(
     }
     val metrics = activity.metrics
     val sport = activity.sport
-    val pace = sport.contains("run") || sport == "walk" || sport == "hike"
+    val pace = isPaceSport(sport)
     val distance = metrics?.distance?.takeIf { it > 0 }
     return listOf(
         distance?.let { formatDistance(it, units) }.orEmpty(),

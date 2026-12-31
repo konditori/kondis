@@ -5,7 +5,8 @@ import androidx.lifecycle.viewModelScope
 import app.kondis.data.logFailure
 import app.kondis.strength.ExerciseDetail
 import app.kondis.strength.StrengthRepository
-import app.kondis.ui.feed.userMessage
+import app.kondis.ui.components.ActionError
+import app.kondis.ui.components.toActionError
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -30,7 +31,7 @@ data class StrengthBestsUiState(
     /** The lift that was picked, to mark while [detail] is on the way. */
     val picked: String? = null,
     val loading: Boolean = true,
-    val errorMessage: String? = null,
+    val errorMessage: ActionError? = null,
 )
 
 @HiltViewModel
@@ -72,7 +73,7 @@ class StrengthBestsViewModel
                     }.logFailure(TAG, "Could not load strength best efforts")
                         .onSuccess { mutableState.value = it }
                         .onFailure { error ->
-                            mutableState.update { it.copy(loading = false, errorMessage = error.userMessage()) }
+                            mutableState.update { it.copy(loading = false, errorMessage = error.toActionError()) }
                         }
                 }
         }
@@ -80,9 +81,9 @@ class StrengthBestsViewModel
         private suspend fun CoroutineScope.loadLift(exerciseId: String?): StrengthBestsUiState {
             val detail = exerciseId?.let { async { repository.exerciseDetail(it) } }
             // The picker is an extra: the lift still shows when the list fails.
+            val bests = runCatching { repository.bests() }.logFailure(TAG, "Could not load the lift list")
             val lifts =
-                runCatching { repository.bests() }
-                    .logFailure(TAG, "Could not load the lift list")
+                bests
                     .getOrNull()
                     ?.filter { it.heaviest != null }
                     ?.map { LiftChoice(it.exercise.id, it.exercise.name) }
@@ -97,7 +98,9 @@ class StrengthBestsViewModel
                         list + LiftChoice(loaded.exercise.id, loaded.exercise.name)
                     }
                 }
-            if (lifts == null && loaded == null) error("Could not load your lifts")
+            if (loaded == null) {
+                val _ = bests.getOrThrow()
+            }
             return StrengthBestsUiState(lifts = choices, detail = loaded, loading = false)
         }
     }

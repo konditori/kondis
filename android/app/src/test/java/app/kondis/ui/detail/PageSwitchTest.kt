@@ -33,6 +33,7 @@ import app.kondis.strength.StrengthNotifications
 import app.kondis.strength.StrengthRepository
 import app.kondis.strength.StrengthSummary
 import app.kondis.takeout.TakeoutDocuments
+import app.kondis.ui.components.ActionError
 import app.kondis.ui.theme.KondisTheme
 import app.kondis.video.ActivityVideoUploads
 import kotlinx.coroutines.CoroutineScope
@@ -230,8 +231,8 @@ class PageSwitchTest {
         var state by mutableStateOf(MatchedRoutesUiState(history = history, loading = true))
         compose.setContent { KondisTheme { MatchedRoutesScreen(state, UnitSystem.Metric, {}, {}) } }
         compose.onNodeWithText("2 activities", substring = true).assertExists()
-        state = MatchedRoutesUiState(history = history, errorMessage = "No connection")
-        compose.onNodeWithText("No connection").assertExists()
+        state = MatchedRoutesUiState(history = history, errorMessage = ActionError("error_network", "No connection"))
+        compose.onNodeWithText("No connection", substring = true).assertExists()
         compose.onNodeWithText("2 activities", substring = true).assertExists()
     }
 

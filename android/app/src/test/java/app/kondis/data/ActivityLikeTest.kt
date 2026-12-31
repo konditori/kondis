@@ -205,6 +205,7 @@ class ActivityLikeTest {
         gate.countDown()
         await("the reason") {
             feed.state.value.errorMessage
+                ?.reason
                 ?.startsWith("HTTP 503") == true && shown() == false to 3
         }
         screen.cancel()

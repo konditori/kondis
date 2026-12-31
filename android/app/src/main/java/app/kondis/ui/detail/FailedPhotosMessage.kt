@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import app.kondis.data.FailedPhotos
 import app.kondis.data.PickedPhoto
 import app.kondis.data.cloudflareRay
-import app.kondis.ui.feed.userMessage
+import app.kondis.data.failureReason
 import app.kondis.ui.i18n.tr
 import app.kondis.ui.theme.Kondis
 
@@ -43,7 +43,7 @@ internal fun FailedPhotosMessage(
                 failed.blocked?.let { block ->
                     block.cloudflareRay()?.let { tr("photo_blocked_ray", it) } ?: tr("photo_blocked")
                 },
-                failed.cause?.let { tr("error_reason", it.userMessage()) },
+                failed.cause?.let { tr("error_reason", it.failureReason()) },
             )
         for (reason in reasons) {
             Text(

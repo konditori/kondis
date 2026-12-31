@@ -17,6 +17,7 @@ import androidx.compose.ui.test.swipeUp
 import app.kondis.model.ActivityDetail
 import app.kondis.model.Comment
 import app.kondis.model.SocialUser
+import app.kondis.model.UnitSystem
 import app.kondis.ui.theme.KondisTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -45,6 +46,7 @@ class CommentPagesOnDeviceTest {
                 Box(Modifier.fillMaxSize()) {
                     ActivityDiscussionScreen(
                         state = state,
+                        units = UnitSystem.Metric,
                         onBack = {},
                         onRefresh = {},
                         onLoadMore = ::loadMore,

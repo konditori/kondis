@@ -119,6 +119,7 @@ class ActivityPageActionsTest {
             KondisTheme {
                 ActivityDiscussionScreen(
                     state = state,
+                    units = UnitSystem.Metric,
                     onBack = {},
                     onRefresh = {},
                     onLoadMore = {},

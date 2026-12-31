@@ -72,12 +72,15 @@ func achievementColor(_ rank: Int) -> Color {
 /// The small medal next to an activity's title.
 struct AchievementBadge: View {
     let effort: BestEffortSummary
+    let year: Int
 
     var body: some View {
-        let rank = achievementRank(effort)
+        let label = bestEffortLabel(effort.type)
+        let rank = BestEffortText.rankText(overallRank: effort.overallRank, yearRank: effort.yearRank, year: year)
+            .map { tr($0.key, $0.arguments.first ?? "") }
         MedalIcon(
-            tint: achievementColor(rank),
-            contentDescription: tr("achievement_badge_description", bestEffortLabel(effort.type), rankDescription(rank))
+            tint: achievementColor(achievementRank(effort)),
+            contentDescription: rank.map { tr("achievement_badge_description", label, $0) } ?? label
         )
         .frame(width: 22, height: 24)
     }
@@ -113,7 +116,7 @@ struct AchievementBadges: View {
         if !visible.isEmpty {
             HStack(spacing: 2) {
                 ForEach(Array(visible.enumerated()), id: \.offset) { _, effort in
-                    AchievementBadge(effort: effort)
+                    AchievementBadge(effort: effort, year: activity.localStart()?.year ?? 0)
                 }
                 if let count = activity.achievementCount, shouldShowAchievementCount(count, efforts) {
                     Text(verbatim: String(count))
