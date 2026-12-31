@@ -52,6 +52,10 @@ const FINISHED: ReadonlySet<ImportProgressStatus> = new Set([
 // One extraction run stops unpacking after this long and queues the next pass. A long run holds up its queue, and with
 // it everyone's uploads: workerd stops starting jobs there after a while, until the run is over.
 const EXTRACTION_PASS_MS = 2 * 60 * 1000;
+// It stops sooner when another job of its queue has waited this long, such as the upload of a single activity. With as
+// many imports as the queue has slots, that would otherwise wait for minutes. The next pass is queued behind it, so
+// neither can hold up the other for good.
+const MAKE_WAY_AFTER_SECONDS = 1;
 // Activities are unpacked and registered in batches of at most this many files, and of this many bytes as they lie
 // in the archive: a batch is in memory until it is stored.
 const BATCH_ITEMS = 16;
@@ -244,8 +248,8 @@ export class TakeoutArchiveService extends BaseService {
 
   /**
   Unpack a received takeout: read its manifests, then submit each activity with its photos for import. One run
-  works for a few minutes and queues the next pass; the import's item states make every pass resume where the
-  previous one stopped.
+  works for a few minutes, or less when another job waits for its slot, and queues the next pass; the import's item
+  states make every pass resume where the previous one stopped.
   */
   handleArchiveExtract({ importId, userId, pass }: JobOf<JobName.TakeoutArchiveExtract>) {
     return Effect.gen(this, function* () {
@@ -288,6 +292,7 @@ export class TakeoutArchiveService extends BaseService {
     stored: StoredTakeoutArchive,
   ): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
+      const startedAt = Date.now();
       const scanned = yield* Effect.either(fromPromise(() => scanArchive(zip, source)));
       if (scanned._tag === 'Left') {
         const message = describeTakeoutError(scanned.left);
@@ -318,8 +323,11 @@ export class TakeoutArchiveService extends BaseService {
       );
       // Counted from here, as every pass scans the archive again: were that counted in, a pass whose scan takes longer
       // would unpack nothing, and so would every pass after it.
-      const deadline = Date.now() + EXTRACTION_PASS_MS;
-      const run: { next: number; halt?: 'stopped' | 'deadline' } = { next: 0 };
+      const scannedAt = Date.now();
+      const deadline = scannedAt + EXTRACTION_PASS_MS;
+      // A pass unpacks for at least as long as it scanned. So an import gets on, however many other jobs come.
+      const mayMakeWayAt = scannedAt + (scannedAt - startedAt);
+      const run: { next: number; halt?: 'stopped' | 'next-pass' } = { next: 0 };
       const unpack = Effect.gen(this, function* () {
         while (!run.halt && run.next < batches.length) {
           const index = run.next;
@@ -328,8 +336,9 @@ export class TakeoutArchiveService extends BaseService {
             run.halt ??= 'stopped';
             return;
           }
-          if (Date.now() > deadline) {
-            run.halt ??= 'deadline';
+          const now = Date.now();
+          if (now > deadline || (index > 0 && now >= mayMakeWayAt && (yield* this.holdsUpOthers()))) {
+            run.halt ??= 'next-pass';
             return;
           }
           yield* this.submitBatch(intake, takeout, importId, userId, batches[index]);
@@ -339,7 +348,7 @@ export class TakeoutArchiveService extends BaseService {
         Array.from({ length: Math.min(BATCH_CONCURRENCY, batches.length) }, () => unpack),
         { concurrency: 'unbounded', discard: true },
       );
-      if (run.halt === 'deadline') {
+      if (run.halt === 'next-pass') {
         yield* this.jobRepository.queue({
           name: JobName.TakeoutArchiveExtract,
           data: { importId, userId, pass: pass + 1 },
@@ -521,6 +530,10 @@ export class TakeoutArchiveService extends BaseService {
       yield* this.storageRepository.write(storagePath, toBuffer(bytes));
       yield* this.jobRepository.queue({ name: JobName.UserAvatarUpload, data: { userId, storagePath } });
     });
+  }
+
+  private holdsUpOthers() {
+    return this.jobRepository.holdsUpOthers(JobName.TakeoutArchiveExtract, MAKE_WAY_AFTER_SECONDS);
   }
 
   private stopped(importId: string, userId: string) {

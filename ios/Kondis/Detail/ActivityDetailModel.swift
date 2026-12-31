@@ -22,7 +22,10 @@ final class ActivityDetailModel {
     private(set) var deleting = false
     private(set) var liking = false
     private(set) var uploadingPhotos = false
-    /// A failed edit, like, upload or delete, shown until the next attempt.
+    /// The photos of the last upload that are not on the activity, and the picked ones their numbers count.
+    private(set) var failedPhotos: FailedPhotos?
+    @ObservationIgnored private var failedFrom: [PhotosPickerItem] = []
+    /// A failed edit, like or delete, shown until the next attempt.
     var mutationError: ActionError?
     /// Set once the activity is gone; the screen then leaves.
     private(set) var deleted = false
@@ -280,37 +283,62 @@ final class ActivityDetailModel {
         await uploadPhotos(items.filter { !isVideo($0) })
     }
 
-    /// Uploads the picked photos in order, as the Android client does, then shows them. Each is read only when it
-    /// is its turn, so one original is in memory at a time. After a failure the ones already sent stay.
+    /// Uploads the picked photos in order, as the Android client does, then shows them.
     func uploadPhotos(_ items: [PhotosPickerItem]) async {
-        guard !items.isEmpty else { return }
+        await send(items.indices.map { $0 + 1 }, of: items, after: FailedPhotos())
+    }
+
+    /// Sends the photos again that did not arrive.
+    func retryPhotos() async {
+        guard let failed = failedPhotos, failed.canRetry else { return }
+        await send(failed.unsent, of: failedFrom, after: failed)
+    }
+
+    /// Sends the [items] with these numbers. [before] holds the ones an earlier try failed on for good, which the
+    /// message keeps naming.
+    private func send(_ numbers: [Int], of items: [PhotosPickerItem], after before: FailedPhotos) async {
+        guard !numbers.isEmpty else { return }
         uploadingPhotos = true
+        failedPhotos = nil
         mutationError = nil
         defer { uploadingPhotos = false }
-        var uploaded = false
-        do {
-            for (index, item) in items.enumerated() {
-                guard let data = try await item.loadTransferable(type: Data.self),
-                      let file = Self.uploadFile(data: data, type: item.supportedContentTypes.first, index: index)
-                else { continue }
-                try await repository.uploadImage(activityId: id, file: file)
-                uploaded = true
-            }
-        } catch {
-            showUploadFailure(error)
+        let account = repository.accountKey
+        // Cancelled: the screen went away, and nobody waits for a message.
+        guard let failed = try? await sendPhotos(numbers, send: { @MainActor number in
+            try await self.sendPhoto(items[number - 1], number: number, account: account)
+        }) else { return }
+        let missing = failed.after(before)
+        if !missing.isEmpty {
+            failedPhotos = missing
+            failedFrom = items
         }
-        guard uploaded else { return }
+        guard failed.tooLarge.count + failed.refused.count + failed.unsent.count < numbers.count else { return }
         do {
             fetched = try await repository.refreshDetail(id: id)
         } catch {
-            showUploadFailure(error)
+            // The photos are there all the same.
+            logFailure("Could not refresh the activity after uploading images", error)
         }
     }
 
-    private func showUploadFailure(_ error: Error) {
-        guard !isCancellation(error) else { return }
-        logFailure("Could not upload images", error)
-        mutationError = error.toActionError("could_not_upload_photos")
+    /// Sends one photo. It is read only now, and again for another try, so one original is in memory at a time.
+    private func sendPhoto(_ item: PhotosPickerItem, number: Int, account: String?) async throws {
+        do {
+            let data: Data?
+            do {
+                data = try await item.loadTransferable(type: Data.self)
+            } catch {
+                throw isCancellation(error) ? error : UnreadablePhotoError(error)
+            }
+            guard let data else { throw UnreadablePhotoError() }
+            guard let file = Self.uploadFile(data: data, type: item.supportedContentTypes.first, index: number - 1)
+            else { throw KondisError("Unknown image format") }
+            guard repository.accountKey == account else { throw SignedOutError() }
+            try await repository.uploadImage(activityId: id, file: file)
+        } catch {
+            if !isCancellation(error) { logFailure("Could not upload photo \(number)", error) }
+            throw error
+        }
     }
 
     /// Deletes the removed photos, then gives the moved ones their new places, and shows the photos the server

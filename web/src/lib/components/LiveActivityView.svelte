@@ -70,11 +70,14 @@
       ? "Paused"
       : activity.status === "ended"
         ? "Finished"
-        : ageSeconds === null || ageSeconds > 120
-          ? "Connection lost"
-          : ageSeconds > 30
-            ? "Catching up"
-            : "Live",
+        : // Nothing arrives between the sets of a strength workout, however good the connection.
+          activity.strength
+          ? "Live"
+          : ageSeconds === null || ageSeconds > 120
+            ? "Connection lost"
+            : ageSeconds > 30
+              ? "Catching up"
+              : "Live",
   );
 
   function connectionLabel(value: string) {
@@ -296,6 +299,8 @@
     <LiveStrengthCard
       {activity}
       progress={activity.strength}
+      {activityTypes}
+      {unitSystem}
       {now}
       standalone
     />

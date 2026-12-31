@@ -56,6 +56,19 @@ export class MediaRepository {
       .execute();
   }
 
+  // The videos of an activity that have arrived but are not ready: waiting, being converted, or failed.
+  listUnfinishedVideos(activityId: string): Promise<ActivityImage[]> {
+    return this.db
+      .selectFrom('activity_image')
+      .selectAll()
+      .where('activity_id', '=', activityId)
+      .where('kind', '=', 'video')
+      .where('status', 'in', ['pending', 'processing', 'failed'])
+      .orderBy('sort_order')
+      .orderBy('created_at')
+      .execute();
+  }
+
   /**
   The ready photos and videos of these activities, each with its stored files.
   */

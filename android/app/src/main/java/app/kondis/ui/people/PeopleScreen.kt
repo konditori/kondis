@@ -39,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -58,6 +59,16 @@ class PeopleViewModel
         private val mutableState = MutableStateFlow(PeopleUiState())
         val state: StateFlow<PeopleUiState> = mutableState.asStateFlow()
         private var searchJob: Job? = null
+
+        init {
+            viewModelScope.launch {
+                // This view model outlives a sign-out, and what is here belongs to the account that searched.
+                repository.account.drop(1).collect {
+                    searchJob?.cancel()
+                    mutableState.value = PeopleUiState()
+                }
+            }
+        }
 
         fun setQuery(query: String) {
             mutableState.value = mutableState.value.copy(query = query.take(200))
@@ -79,15 +90,17 @@ class PeopleViewModel
 
         fun toggleFollow(person: PersonSearchResult) {
             viewModelScope.launch {
+                val query = state.value.query
                 runCatching {
                     when {
                         person.relation.following -> repository.unfollow(person.user.id)
                         person.relation.outgoingRequest -> repository.cancelFollowRequest(person.user.id)
                         else -> repository.follow(person.user.id)
                     }
-                    repository.searchPeople(mutableState.value.query)
+                    repository.searchPeople(query)
                 }.logFailure(TAG, "Could not change the follow")
-                    .onSuccess { mutableState.value = mutableState.value.copy(people = it) }
+                    // Another search may have been typed meanwhile.
+                    .onSuccess { if (query == state.value.query) mutableState.value = state.value.copy(people = it) }
                     .onFailure { mutableState.value = mutableState.value.copy(error = it.userMessage()) }
             }
         }

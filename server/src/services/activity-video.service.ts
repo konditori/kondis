@@ -12,7 +12,11 @@ import {
   type VideoTask,
 } from 'src/contracts/video-processor';
 import type { ActivityImage, ActivityImageFile, NewActivityImageFile } from 'src/db/schema';
-import type { ActivityVideoCreateDto, ActivityVideoUploadDto } from 'src/dtos/activity-image.dto';
+import type {
+  ActivityUnfinishedVideoDto,
+  ActivityVideoCreateDto,
+  ActivityVideoUploadDto,
+} from 'src/dtos/activity-image.dto';
 import { fromPromise, squashCause } from 'src/effect';
 import { JobName, JobStatus } from 'src/enum';
 import {
@@ -129,6 +133,22 @@ export class ActivityVideoService extends BaseService {
     return Effect.gen(this, function* () {
       const video = yield* this.ownVideo(activityId, videoId, userId);
       return this.toUploadDto(video, yield* this.mediaRepository.getFiles(video.id));
+    });
+  }
+
+  /**
+  The videos of one of the user's activities that the server has, but nobody can watch: they wait to be converted, are
+  being converted, or could not be. An upload still on its way is left out, since only the device sending it can
+  carry on with it.
+  */
+  listUnfinished(activityId: string, userId: string): Effect.Effect<ActivityUnfinishedVideoDto[], AppError> {
+    return Effect.gen(this, function* () {
+      const activity = yield* this.activityRepository.getById(activityId, userId);
+      if (!activity) {
+        return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
+      }
+      const videos = yield* this.mediaRepository.listUnfinishedVideos(activity.id);
+      return videos.map((video) => ({ ...this.toUploadDto(video, []), filename: video.original_name }));
     });
   }
 

@@ -57,6 +57,11 @@ if (env.KONDIS_DATABASE_POOL_ADDRESS) {
   env.KONDIS_DATABASE_URL = postgres.href;
 }
 const databaseNetwork = addresses.map(({ address, family }) => `${address}/${family === 6 ? 128 : 32}`);
+// The API reaches those addresses and its helpers. The one thing on the internet it needs is Strava, for people who send
+// their activities there. An allowed network goes by address and not by name, so it would have to hold all of the
+// internet. This is a service instead that connects to this host over HTTPS and checks its certificate, whatever host
+// a request or a redirect names.
+const stravaHost = 'www.strava.com';
 await mkdir(state, { recursive: true });
 // Docker creates a missing bind-mounted folder owned by root, which this process cannot write to.
 await access(state, constants.W_OK).catch(() => {
@@ -278,6 +283,7 @@ const config :Workerd.Config = (${flags.length > 0 ? `
         (name = "KONDIS_MCP_PUBLIC_URL", fromEnvironment = "KONDIS_MCP_PUBLIC_URL"),
         (name = "IMAGE_PROCESSOR", service = "images"),${videoProcessor ? `
         (name = "VIDEO_PROCESSOR", service = "videos"),` : ''}
+        (name = "STRAVA", service = "strava"),
         (name = "STORAGE_BUCKET", r2Bucket = (name = "r2", props = (json = ${bucket}))),
         ${stateBindings.join(',\n        ')}
       ],
@@ -285,6 +291,10 @@ const config :Workerd.Config = (${flags.length > 0 ? `
     (name = "assets", assets = (path = ${quote(assets)}, userWorker = "gateway",
                                 config = ${json(assetConfig)})),
     (name = "database-network", network = (allow = ${quote(databaseNetwork)})),
+    (name = "strava", external = (address = "${stravaHost}:443", https = (
+      certificateHost = "${stravaHost}",
+      tlsOptions = (trustBrowserCas = true),
+    ))),
     (name = "state", disk = (path = ${quote(state)}, writable = true)),
     (name = "objects", bucket = (path = "objects", localDisk = "state")),
     (name = "r2", worker = (

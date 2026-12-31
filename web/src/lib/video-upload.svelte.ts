@@ -182,6 +182,32 @@ class VideoUploads {
     return null;
   }
 
+  /**
+   * Shows the athlete's videos that the server has not finished, also those added before the page was reloaded or on
+   * another device, and follows them. The ones this browser already shows are left as they are.
+   */
+  async resume(activityId: string) {
+    const unfinished = await json<
+      (ActivityVideoUpload & { filename: string })[]
+    >(videosPath(activityId)).catch(() => []);
+    for (const { filename, ...state } of unfinished) {
+      const { id } = state.video;
+      if (this.items.some((item) => item.id === id)) continue;
+      this.items.push({
+        key: id,
+        activityId,
+        id,
+        name: filename,
+        size: state.upload.size,
+        sent: state.upload.received,
+        phase: "processing",
+        progress: null,
+        error: "",
+      });
+      this.follow(id, state);
+    }
+  }
+
   /** Stops an upload, or removes a failed video, and drops whatever the server holds of it. */
   async cancel(key: string) {
     const item = this.find(key);

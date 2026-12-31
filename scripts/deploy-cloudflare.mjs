@@ -23,7 +23,9 @@ const usage =
 
 Required environment:
   KONDIS_HYPERDRIVE_ID  Hyperdrive ID for this deployment
- KONDIS_DEMO_MODE     Set to true for the immutable public demo deployment
+
+Optional environment:
+  KONDIS_DEMO_MODE      Set to true for a read-only demo (default: false)
 
 Examples:
   mise run deploy:cloudflare -- worker-name

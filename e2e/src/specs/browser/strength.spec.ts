@@ -126,8 +126,13 @@ test('logs a workout, shows live progress to a follower, and publishes completed
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: info.outputPath('strength-workout-phone.png') });
     await page.setViewportSize({ width: 1280, height: 720 });
-    await expect(follower.getByText('142.5 kg × 5', { exact: true })).toBeVisible();
-    await follower.getByText('142.5 kg × 5', { exact: true }).click();
+    const live = follower.locator('.live-strength-card');
+    await expect(live.getByText('Live', { exact: true })).toBeVisible();
+    await expect(live.locator('.stat-volume')).toContainText('712.5');
+    // The set just done, written on the bar it was lifted with.
+    await expect(live.getByText('142.5 kg × 5', { exact: true })).toBeVisible();
+    await live.screenshot({ path: info.outputPath('strength-live-card.png') });
+    await live.getByRole('link', { name: 'Heaviest Squat yet: 142.5 kg × 5' }).click();
     await expect(follower).toHaveURL(/\/train\/live\//);
 
     await page.getByRole('button', { name: 'Finish workout', exact: true }).click();

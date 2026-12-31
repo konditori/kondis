@@ -75,15 +75,18 @@ test('opening and closing a menu leaves the styles of the page alone @smoke', as
     page.evaluate(() => {
       const app = document.body.firstElementChild!;
       return {
-        locked: getComputedStyle(document.body).pointerEvents,
+        locked: document.body.style.pointerEvents,
+        body: getComputedStyle(document.body).pointerEvents,
         app: getComputedStyle(app).pointerEvents,
         scrollbar: getComputedStyle(app).getPropertyValue('--scrollbar-width'),
       };
     });
+  // Safari restyles the last element of the body when a menu comes after it, so that must not be the page.
+  expect(await page.evaluate(() => document.body.childElementCount)).toBeGreaterThan(1);
   await page.evaluate(() => document.body.style.setProperty('--scrollbar-width', '15px'));
   await add(page).click();
   await expect(menu(page)).toBeVisible();
-  await expect.poll(inherited).toEqual({ locked: 'none', app: 'auto', scrollbar: '' });
+  await expect.poll(inherited).toEqual({ locked: 'none', body: 'auto', app: 'auto', scrollbar: '' });
   await page.keyboard.press('Escape');
   await expect(menu(page)).toBeHidden();
   await expect(add(page)).toBeFocused();
@@ -96,7 +99,7 @@ async function openDialog(page: Page) {
   await page.getByRole('button', { name: 'Record', exact: true }).first().click();
   const text = page.locator('#record-strength');
   await expect(text).toBeVisible();
-  await expect(page.locator('body')).toHaveCSS('pointer-events', 'none');
+  await expect(page.locator('body')).toHaveAttribute('style', /pointer-events: none/);
   const box = (await text.boundingBox())!;
   return { x: box.x + 20, y: box.y + box.height / 2 };
 }
@@ -106,30 +109,30 @@ test('a press in a dialog leaves the styles of the page alone @smoke', async ({ 
   // During a press the body holds `user-select: none`, which is inherited like the lock behind a menu.
   const selectable = () =>
     page.evaluate(() => {
-      const app = getComputedStyle(document.body.firstElementChild!);
-      return { body: document.body.style.webkitUserSelect, app: app.getPropertyValue('-webkit-user-select') };
+      const [computed, app] = [document.body, document.body.firstElementChild!].map((element) =>
+        getComputedStyle(element).getPropertyValue('-webkit-user-select'),
+      );
+      return { body: document.body.style.webkitUserSelect, computed, app };
     });
-  const { app } = await selectable();
+  const { app, computed } = await selectable();
   const text = await openDialog(page);
   await page.mouse.move(text.x, text.y);
   await page.mouse.down();
-  expect(await selectable()).toEqual({ body: 'none', app });
+  expect(await selectable()).toEqual({ body: 'none', computed, app });
   await page.mouse.up();
-  expect(await selectable()).toEqual({ body: '', app });
+  expect(await selectable()).toEqual({ body: '', computed, app });
 });
 
-test('a press in a dialog restyles only the dialog', async ({ page }) => {
-  await openFeed(page);
-  const text = await openDialog(page);
-  await page.mouse.move(text.x, text.y);
-  await page.waitForTimeout(500);
-
+/**
+Runs an action and resolves to how many elements each style update during it reached.
+*/
+async function restyled(page: Page, action: () => Promise<void>) {
   const session = await page.context().newCDPSession(page);
-  const restyled: number[] = [];
+  const counts: number[] = [];
   session.on('Tracing.dataCollected', ({ value }) => {
     for (const { name, args } of value as unknown as { name: string; args?: { elementCount?: number } }[]) {
       if (name === 'UpdateLayoutTree') {
-        restyled.push(args?.elementCount ?? 0);
+        counts.push(args?.elementCount ?? 0);
       }
     }
   });
@@ -137,17 +140,30 @@ test('a press in a dialog restyles only the dialog', async ({ page }) => {
     transferMode: 'ReportEvents',
     traceConfig: { includedCategories: ['devtools.timeline', 'blink'] },
   });
-  await page.mouse.down();
-  await page.waitForTimeout(200);
-  await page.mouse.up();
+  await action();
   await page.waitForTimeout(200);
   const complete = new Promise((resolve) => session.once('Tracing.tracingComplete', resolve));
   await session.send('Tracing.end');
   await complete;
+  return counts;
+}
 
-  expect(restyled.length).toBeGreaterThan(0);
-  const elements = await page.evaluate(() => document.body.firstElementChild!.querySelectorAll('*').length);
-  expect(Math.max(...restyled)).toBeLessThan(elements);
+const countElements = (page: Page) =>
+  page.evaluate(() => document.body.firstElementChild!.querySelectorAll('*').length);
+
+test('a press in a dialog restyles only the dialog', async ({ page }) => {
+  await openFeed(page);
+  const text = await openDialog(page);
+  await page.mouse.move(text.x, text.y);
+  await page.waitForTimeout(500);
+
+  const counts = await restyled(page, async () => {
+    await page.mouse.down();
+    await page.waitForTimeout(200);
+    await page.mouse.up();
+  });
+  expect(counts.length).toBeGreaterThan(0);
+  expect(Math.max(...counts)).toBeLessThan(await countElements(page));
 });
 
 test('a selection that starts in a dialog or a popover does not reach the page @smoke', async ({ page }) => {
@@ -205,5 +221,30 @@ test.describe('on a phone', () => {
     await expect(menu(page)).toBeHidden();
     expect(await seen()).toEqual([]);
     await expect(page).toHaveURL('/');
+  });
+
+  test('a tap in a popover restyles only the popover', async ({ page }) => {
+    await openFeed(page);
+    // `hasTouch` alone leaves the mouse as the main pointer.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setEmitTouchEventsForMouse', { enabled: false });
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+
+    await page.getByRole('button', { name: 'Open notifications' }).tap();
+    const title = page.getByRole('heading', { name: 'Notifications' });
+    await expect(title).toBeVisible();
+    await page.waitForTimeout(500);
+    const box = (await title.boundingBox())!;
+    const touchPoints = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
+
+    const counts = await restyled(page, async () => {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+      await page.waitForTimeout(200);
+      expect(await page.evaluate(() => document.body.style.webkitUserSelect)).toBe('none');
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    });
+    expect(counts.length).toBeGreaterThan(0);
+    expect(Math.max(...counts)).toBeLessThan(await countElements(page));
   });
 });

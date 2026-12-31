@@ -846,7 +846,7 @@
     <string name="i18n_strength_kind_drop">Drop set</string>
     <string name="i18n_strength_lifting_now">Lifting now</string>
     <string name="i18n_strength_set_progress">%1$s of %2$s sets</string>
-    <string name="i18n_strength_record_on">New record on %1$s</string>
+    <string name="i18n_strength_sets_planned">of %1$s</string>
     <string name="i18n_strength_no_logged_sets">No sets logged yet.</string>
     <string name="i18n_strength_workout_unavailable">This workout is no longer available live.</string>
     <string name="i18n_strength_view_activity">View finished workout</string>
@@ -1102,6 +1102,11 @@
     <string name="i18n_uploading_photos">Uploading photos…</string>
     <string name="i18n_processing_photos">Processing photos…</string>
     <string name="i18n_photos_not_processed">Some photos could not be processed. Try adding them again.</string>
+    <string name="i18n_photos_not_uploaded">Could not upload %1$s.</string>
+    <string name="i18n_photos_refused">The server did not accept %1$s.</string>
+    <string name="i18n_photos_too_large">Larger than the server allows: %1$s.</string>
+    <string name="i18n_photos_and_more">%1$s and %2$s more</string>
+    <string name="i18n_photo_number">photo %1$s</string>
     <string name="i18n_delete_photo">Delete photo</string>
     <string name="i18n_delete_photo_confirmation">This permanently removes the photo from the activity.</string>
     <string name="i18n_no_comments_yet">No comments yet</string>
