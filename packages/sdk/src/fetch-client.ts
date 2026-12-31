@@ -302,10 +302,30 @@ export type LiveActivityListDtoOutput = {
       exerciseName: string;
       marks: Marks[];
     }[];
+    /** Each lift with a completed set, in the order of the workout */
+    lifts?: {
+      exerciseId: string;
+      exerciseName: string;
+      equipment: Equipment;
+      /** The bar the lifter loads for a barbell lift, else null */
+      barKg: number | null;
+      /** Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them */
+      sets: {
+        weightKg: number | null;
+        reps: number;
+      }[];
+    }[];
+    /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+    weightUnit?: WeightUnit;
     records: {
+      exerciseId?: string;
       exerciseName: string;
       kind: Kind;
       value: number;
+      /** The record it beat, or null the first time an exercise is done */
+      previousValue?: number | null;
+      weightKg?: number;
+      reps?: number;
     }[];
   } | null;
 }[];
@@ -356,10 +376,30 @@ export type LiveActivityDtoOutput = {
       exerciseName: string;
       marks: Marks[];
     }[];
+    /** Each lift with a completed set, in the order of the workout */
+    lifts?: {
+      exerciseId: string;
+      exerciseName: string;
+      equipment: Equipment;
+      /** The bar the lifter loads for a barbell lift, else null */
+      barKg: number | null;
+      /** Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them */
+      sets: {
+        weightKg: number | null;
+        reps: number;
+      }[];
+    }[];
+    /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+    weightUnit?: WeightUnit;
     records: {
+      exerciseId?: string;
       exerciseName: string;
       kind: Kind;
       value: number;
+      /** The record it beat, or null the first time an exercise is done */
+      previousValue?: number | null;
+      weightKg?: number;
+      reps?: number;
     }[];
   } | null;
 };
@@ -5367,6 +5407,19 @@ export enum Marks {
   Done = 'done',
   Record = 'record',
 }
+export enum Equipment {
+  Barbell = 'barbell',
+  Dumbbell = 'dumbbell',
+  Kettlebell = 'kettlebell',
+  Machine = 'machine',
+  Cable = 'cable',
+  Bodyweight = 'bodyweight',
+  Other = 'other',
+}
+export enum WeightUnit {
+  Kg = 'kg',
+  Lb = 'lb',
+}
 export enum Kind {
   E1Rm = 'e1rm',
   Heaviest = 'heaviest',
@@ -5450,19 +5503,6 @@ export enum ActivityTag_Output {
   WithPet = 'with_pet',
   WithKid = 'with_kid',
   ForACause = 'for_a_cause',
-}
-export enum Equipment {
-  Barbell = 'barbell',
-  Dumbbell = 'dumbbell',
-  Kettlebell = 'kettlebell',
-  Machine = 'machine',
-  Cable = 'cable',
-  Bodyweight = 'bodyweight',
-  Other = 'other',
-}
-export enum WeightUnit {
-  Kg = 'kg',
-  Lb = 'lb',
 }
 export enum BestEffortType_Output {
   $400M = '400m',
