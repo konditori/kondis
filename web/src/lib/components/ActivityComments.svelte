@@ -9,6 +9,7 @@
     socialControllerDeleteComment,
     socialControllerUpdateComment,
   } from "#lib/api.ts";
+  import type { CommentDtoOutput as Comment } from "@kondis/sdk/effect";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
@@ -36,18 +37,6 @@
     viewerName?: string;
     viewerAvatarUrl?: string | null;
   } = $props();
-  type Comment = {
-    id: string;
-    body: string;
-    createdAt: string;
-    updatedAt: string;
-    user: {
-      id: string;
-      firstName: string;
-      lastName: string;
-      avatarUrl: string | null;
-    };
-  };
   // Likes, edits and photos replace the activity object, which must not load the comments again.
   const activityId = $derived(activity.id);
   let comments = $state<Comment[]>([]);
@@ -61,7 +50,6 @@
   let error = $state("");
   let loadFailed = $state(false);
   let loads = 0;
-  const locallyAddedCommentIds = new Set<string>();
 
   function sortChronologically(items: Comment[]): Comment[] {
     return [...items].sort(
@@ -91,8 +79,7 @@
           ),
         );
         if (current !== loads) return;
-        for (const comment of result.comments as Comment[])
-          loaded.set(comment.id, comment);
+        for (const comment of result.comments) loaded.set(comment.id, comment);
         cursor = result.nextCursor ?? "";
       } while (cursor);
       comments = sortChronologically([...loaded.values()]);
@@ -117,11 +104,7 @@
         ),
       );
       body = "";
-      const comment = result as Comment;
-      if (!comments.some((item) => item.id === comment.id)) {
-        locallyAddedCommentIds.add(comment.id);
-      }
-      upsertComment(comment);
+      upsertComment(result);
     } catch {
       error = t("could_not_post_comment");
     } finally {
@@ -156,7 +139,7 @@
         ),
       );
       comments = comments.map((item) =>
-        item.id === comment.id ? (result as Comment) : item,
+        item.id === comment.id ? result : item,
       );
       cancelEdit();
     } catch {
@@ -194,12 +177,7 @@
           event.type === "activity.comment.created" &&
           event.activity.id === activityId
         ) {
-          if (event.comment) {
-            if (locallyAddedCommentIds.delete(event.comment.id)) return;
-            upsertComment(event.comment);
-          } else {
-            void load();
-          }
+          upsertComment(event.comment);
         } else if (
           (event.type === "activity.comment.updated" ||
             event.type === "activity.comment.deleted") &&

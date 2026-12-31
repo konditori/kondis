@@ -1,50 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ActivityImage } from "#lib/types.ts";
 import {
   FirewallBlock,
-  MAX_CHUNK_FAILURES,
   OffsetConflict,
   TransientError,
+} from "#lib/chunk-upload.ts";
+import type { ActivityImage } from "#lib/types.ts";
+import {
+  MAX_CHUNK_FAILURES,
   VideoUploadFailed,
-  nextVideoChunk,
   percent,
-  retryDelay,
   sendVideoChunks,
   type ActivityVideoUpload,
   type VideoChunkTransport,
 } from "#lib/video-upload.ts";
 import { videoUploads } from "#lib/video-upload.svelte.ts";
-
-describe("nextVideoChunk", () => {
-  it("starts where the server stands and sends a full chunk", () => {
-    expect(nextVideoChunk({ size: 25, received: 10, chunkSize: 10 })).toEqual({
-      start: 10,
-      end: 20,
-    });
-  });
-
-  it("ends the last chunk at the end of the file", () => {
-    expect(nextVideoChunk({ size: 25, received: 20, chunkSize: 10 })).toEqual({
-      start: 20,
-      end: 25,
-    });
-  });
-
-  it("has nothing left once the server holds the whole file", () => {
-    expect(
-      nextVideoChunk({ size: 25, received: 25, chunkSize: 10 }),
-    ).toBeNull();
-  });
-});
-
-describe("retryDelay", () => {
-  it("doubles from a second up to thirty", () => {
-    expect([0, 1, 2, 3, 4, 5, 6].map(retryDelay)).toEqual([
-      1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000,
-    ]);
-  });
-});
 
 describe("percent", () => {
   it("reads 100 only when done", () => {
@@ -258,7 +228,9 @@ it("names the formats the server takes when it does not take a video's", () => {
 });
 
 describe("videos added before the page was reloaded", () => {
-  type Video = Pick<ActivityImage, "id" | "status" | "progress" | "error">;
+  type Video = Pick<ActivityImage, "id" | "progress" | "error"> & {
+    status: `${ActivityImage["status"]}`;
+  };
   const upload = { size: 100, received: 100, chunkSize: 100 };
   const base = { progress: null, error: null };
   let server: Video[];

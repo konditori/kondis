@@ -4,10 +4,9 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
-  import { ArrowLeft, ExternalLink, Link2, Trash2 } from "@lucide/svelte";
+  import { ExternalLink, Link2, Trash2 } from "@lucide/svelte";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button, LinkButton } from "kumo-svelte/components/button";
-  import { ClipboardText } from "kumo-svelte/components/clipboard-text";
   import { Input } from "kumo-svelte/components/input";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Loader } from "kumo-svelte/components/loader";
@@ -23,7 +22,9 @@
     stravaControllerSaveSession,
     type StravaConnectionDtoOutput,
   } from "@kondis/sdk/effect";
+  import CopyField from "#lib/components/CopyField.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
+  import SettingsSection from "#lib/components/SettingsSection.svelte";
   import { t } from "#lib/i18n.ts";
   import { serverMessage, stravaReturnPath } from "#lib/strava.ts";
 
@@ -174,25 +175,12 @@
 
 <svelte:head><title>{t("strava")} · Kondis</title></svelte:head>
 
-{#snippet sectionIntro(title: string, description: string)}
-  <div class="grid content-start gap-1.5">
-    <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-base text-kumo-subtle">{description}</p>
-  </div>
-{/snippet}
-
 <div class="mx-auto w-full max-w-4xl px-4 py-8 md:px-8 md:py-10">
   <PageHeader
     title={t("strava")}
     description={t("strava_settings_description")}
-  >
-    {#snippet lead()}
-      <a
-        class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
-        href="/settings"><ArrowLeft size={16} /> {t("settings")}</a
-      >
-    {/snippet}
-  </PageHeader>
+    back={{ href: "/settings", label: t("settings") }}
+  />
 
   {#if error}<Banner class="mb-6" variant="error" text={error} />{/if}
   {#if notice}<Banner class="mb-6" text={notice} />{/if}
@@ -204,14 +192,11 @@
     </p>
   {:else if connection}
     <div class="divide-y divide-kumo-hairline border-t border-kumo-hairline">
-      <section
-        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      <SettingsSection
+        title={t("strava_status")}
+        description={t("strava_status_description")}
         aria-live="polite"
       >
-        {@render sectionIntro(
-          t("strava_status"),
-          t("strava_status_description"),
-        )}
         <div class="flex items-start gap-3 py-1">
           <span
             class={[
@@ -222,15 +207,12 @@
           ></span>
           <p class="text-lg text-pretty">{methodText}</p>
         </div>
-      </section>
+      </SettingsSection>
 
-      <section
-        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      <SettingsSection
+        title={t("strava_api_title")}
+        description={t("strava_api_description")}
       >
-        {@render sectionIntro(
-          t("strava_api_title"),
-          t("strava_api_description"),
-        )}
         <LayerCard class="grid gap-5 px-5 py-4">
           {#if connection.api.connected}
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -278,15 +260,7 @@
               <li class="pl-1">
                 <div class="grid gap-2">
                   <span>{t("strava_api_step_domain")}</span>
-                  <ClipboardText
-                    class="w-full"
-                    text={callbackDomain}
-                    tooltip={{
-                      text: t("copy_to_clipboard"),
-                      copiedText: t("copied_to_clipboard"),
-                    }}
-                    labels={{ copyAction: t("copy_to_clipboard") }}
-                  />
+                  <CopyField text={callbackDomain} />
                 </div>
               </li>
               <li class="pl-1">{t("strava_api_step_credentials")}</li>
@@ -335,15 +309,12 @@
             </form>
           {/if}
         </LayerCard>
-      </section>
+      </SettingsSection>
 
-      <section
-        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      <SettingsSection
+        title={t("strava_session_title")}
+        description={t("strava_session_description")}
       >
-        {@render sectionIntro(
-          t("strava_session_title"),
-          t("strava_session_description"),
-        )}
         <LayerCard class="grid gap-5 px-5 py-4">
           {#if connection.session.saved}
             <div class="flex flex-wrap items-start justify-between gap-3">
@@ -400,7 +371,7 @@
             <p class="text-base text-kumo-subtle">{t("strava_both_note")}</p>
           {/if}
         </LayerCard>
-      </section>
+      </SettingsSection>
     </div>
   {/if}
 </div>

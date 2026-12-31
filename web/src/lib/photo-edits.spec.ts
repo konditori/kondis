@@ -61,12 +61,6 @@ describe("moved", () => {
     expect(moved(["a", "b", "c"], 2, 0)).toEqual(["c", "a", "b"]);
     expect(moved(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
   });
-
-  it("clamps the target to the list", () => {
-    expect(moved(["a", "b"], 0, 9)).toEqual(["b", "a"]);
-    expect(moved(["a", "b"], 1, -3)).toEqual(["b", "a"]);
-    expect(moved(["a", "b"], 5, 0)).toEqual(["a", "b"]);
-  });
 });
 
 describe("sendPhotoChanges", () => {

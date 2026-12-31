@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { MapPinOff } from "@lucide/svelte";
   import { ActivityMapType } from "#lib/activity-types.ts";
+  import { medalColour } from "#lib/components/MedalChip.svelte";
   import { heatLayer } from "#lib/heat-layer.ts";
   import { t } from "#lib/i18n.ts";
 
@@ -10,7 +11,6 @@
     mode = ActivityMapType.Route,
     compact = false,
     live = false,
-    showEndpoints = true,
     route = [],
     medals = [],
     highlight = null,
@@ -20,7 +20,6 @@
     mode?: ActivityMapType;
     compact?: boolean;
     live?: boolean;
-    showEndpoints?: boolean;
     route?: { time: number; coordinate: [number, number] }[];
     medals?: {
       type: string;
@@ -106,15 +105,9 @@
   }
 
   function medalIcon(L: typeof import("leaflet"), rank: number, label: string) {
-    const color =
-      rank === 1
-        ? "var(--medal-gold)"
-        : rank === 2
-          ? "var(--medal-silver)"
-          : "var(--medal-bronze)";
     return L.divIcon({
       className: "route-medal-marker",
-      html: `<span style="--medal-color:${color}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.21 15 2.66 7.14A2 2 0 0 1 4.3 4h15.4a2 2 0 0 1 1.64 3.14L16.79 15"/><path d="M11 12 5.12 2.2"/><path d="m13 12 5.88-9.8"/><circle cx="12" cy="16" r="6"/><path d="M12 18v-4"/><path d="m9.5 16 2.5-2 2.5 2"/></svg><strong>${escapeHtml(label)}</strong><em>${t("lifetime")}</em></span>`,
+      html: `<span style="--medal-color:${medalColour(rank)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.21 15 2.66 7.14A2 2 0 0 1 4.3 4h15.4a2 2 0 0 1 1.64 3.14L16.79 15"/><path d="M11 12 5.12 2.2"/><path d="m13 12 5.88-9.8"/><circle cx="12" cy="16" r="6"/><path d="M12 18v-4"/><path d="m9.5 16 2.5-2 2.5 2"/></svg><strong>${escapeHtml(label)}</strong><em>${t("lifetime")}</em></span>`,
       iconSize: [190, 38],
       iconAnchor: [16, 36],
     });
@@ -177,18 +170,8 @@
         line.setStyle({ opacity: dimmed ? dimmedOpacity : opacity });
       }
     };
-    if (!highlight) {
-      setRouteDimmed(false);
-      highlightCasing.setLatLngs([]);
-      highlightLine.setLatLngs([]);
-      highlightStart.setStyle({ opacity: 0, fillOpacity: 0 });
-      highlightEnd.setStyle({ opacity: 0, fillOpacity: 0 });
-      highlightPoint.setStyle({ opacity: 0, fillOpacity: 0 });
-      return;
-    }
-
     const selected =
-      highlight.endTime > highlight.startTime
+      highlight && highlight.endTime > highlight.startTime
         ? route.filter(
             (point) =>
               point.time >= highlight.startTime &&
@@ -213,7 +196,7 @@
       highlightStart.setStyle({ opacity: 0, fillOpacity: 0 });
       highlightEnd.setStyle({ opacity: 0, fillOpacity: 0 });
     }
-    if (highlight.pointTime != null) {
+    if (highlight?.pointTime != null) {
       const point = route.reduce((closest, candidate) =>
         Math.abs(candidate.time - highlight.pointTime!) <
         Math.abs(closest.time - highlight.pointTime!)
@@ -295,7 +278,7 @@
             { line: outline, opacity: 0.9, dimmedOpacity: 0.5 },
             { line: routeLine, opacity: 1, dimmedOpacity: 0.4 },
           ];
-          if (showEndpoints) {
+          if (!compact) {
             // HTML markers share their look with the legend beside the map.
             const endpoint = (kind: "start" | "finish") =>
               L.divIcon({

@@ -1,8 +1,8 @@
-import { apiEndpointUrl } from "#lib/server/api.ts";
+import { apiUrl } from "#lib/server/api.ts";
 import type { RequestHandler } from "./$types";
 
 const proxy: RequestHandler = async ({ request, params, url, locals }) => {
-  const target = apiEndpointUrl(params.path ?? "");
+  const target = apiUrl(`api/${params.path ?? ""}`);
   target.search = url.search;
 
   const headers = new Headers(request.headers);

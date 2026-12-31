@@ -9,15 +9,14 @@
   let recording = $state(false);
 
   const items = $derived([
-    { href: "/", label: t("home"), short: t("home"), icon: Activity },
-    { href: "/you", label: t("you"), short: t("you"), icon: CircleUser },
+    { href: "/", label: t("home"), icon: Activity },
+    { href: "/you", label: t("you"), icon: CircleUser },
     {
       href: "/best-efforts",
       label: t("best_efforts"),
-      short: t("best_efforts"),
       icon: Trophy,
     },
-    { href: "/people", label: t("people"), short: t("people"), icon: Users },
+    { href: "/people", label: t("people"), icon: Users },
   ]);
 
   function isCurrent(href: string) {
@@ -49,7 +48,6 @@
   <a
     class="flex h-16 shrink-0 items-center gap-2.5 px-5 text-xl font-semibold text-kumo-default"
     href="/"
-    data-sveltekit-preload-data="hover"
     onclick={goHome}
     aria-label={t("kondis_home")}
   >
@@ -74,7 +72,6 @@
         class="relative flex h-9 items-center gap-3 rounded-md px-3 font-medium text-kumo-subtle hover:bg-kumo-tint hover:text-kumo-default aria-[current=page]:bg-kumo-base aria-[current=page]:text-kumo-default aria-[current=page]:shadow-xs aria-[current=page]:ring aria-[current=page]:ring-kumo-line"
         href={item.href}
         aria-current={isCurrent(item.href) ? "page" : undefined}
-        data-sveltekit-preload-data={item.href === "/" ? "hover" : undefined}
         onclick={item.href === "/" ? goHome : undefined}
       >
         <item.icon size={18} strokeWidth={1.75} />
@@ -119,11 +116,10 @@
       class="flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium text-kumo-subtle aria-[current=page]:text-signal-text"
       href={item.href}
       aria-current={isCurrent(item.href) ? "page" : undefined}
-      data-sveltekit-preload-data={item.href === "/" ? "hover" : undefined}
       onclick={item.href === "/" ? goHome : undefined}
     >
       <item.icon size={20} strokeWidth={1.75} />
-      <span>{item.short}</span>
+      <span>{item.label}</span>
     </a>
   {/each}
 </nav>

@@ -96,7 +96,6 @@
   }
 
   async function changeGym(next: Gym) {
-    if (!gym) return;
     error = (await saveGyms(store, replaceGym(gyms, next))) ?? "";
   }
 
@@ -110,7 +109,7 @@
   }
 
   function openCount(weight: number) {
-    const plate = gym?.plates.find((one) => one.weight === weight);
+    const plate = gym.plates.find((one) => one.weight === weight);
     if (!plate) return;
     counting = weight;
     countUnlimited = plate.count === null;
@@ -118,7 +117,7 @@
   }
 
   function saveCount() {
-    if (!gym || counting === null || !countValid) return;
+    if (counting === null || !countValid) return;
     const count = Math.round(Number(countText));
     const weight = counting;
     counting = null;
@@ -176,16 +175,16 @@
         editGym = null;
       }}
     />
-  {:else if view === "setup" && gym}
+  {:else if view === "setup"}
     <div class="view">
-      <header class="head">
+      <header class="-ml-2 flex items-center gap-1">
         <Button
           variant="ghost"
           shape="circle"
           aria-label={t("back")}
           onclick={() => (view = "calc")}><ArrowLeft size={20} /></Button
         >
-        <h2>{t("strength_plates_setup")}</h2>
+        <h2 class="text-xl font-semibold">{t("strength_plates_setup")}</h2>
       </header>
 
       {#if sameUnit.length > 1}
@@ -208,7 +207,7 @@
 
       <section>
         <div class="section-head">
-          <h3>{t("strength_bars")}</h3>
+          <h3 class="text-lg font-semibold">{t("strength_bars")}</h3>
           <Button
             variant="ghost"
             size="sm"
@@ -237,7 +236,7 @@
 
       <section>
         <div class="section-head">
-          <h3>{t("strength_collars")}</h3>
+          <h3 class="text-lg font-semibold">{t("strength_collars")}</h3>
           <Button
             variant="ghost"
             size="sm"
@@ -261,7 +260,9 @@
       </section>
 
       <section>
-        <h3>{t("strength_plates_available")}</h3>
+        <h3 class="mb-2 text-lg font-semibold">
+          {t("strength_plates_available")}
+        </h3>
         <ul class="stock">
           {#each gym.plates as plate (plate.weight)}
             {@const look = plateLook(plate.weight, unit, plate.color)}
@@ -299,8 +300,8 @@
     </div>
   {:else}
     <div class="view">
-      <header class="head calc-head">
-        <span class="title" aria-hidden="true"
+      <header class="flex items-center gap-1">
+        <span class="flex-1 text-xl font-semibold" aria-hidden="true"
           >{t("strength_plate_calculator")}</span
         >
         <Button
@@ -323,23 +324,23 @@
           onclick={close}><X size={22} /></Button
         >
       </header>
-      {#if info}<p class="info">{t("strength_plates_info")}</p>{/if}
+      {#if info}<p class="text-kumo-subtle">{t("strength_plates_info")}</p>{/if}
 
       <section>
-        <h3>{t("strength_plates_each_side")}</h3>
+        <h3 class="mb-2 text-lg font-semibold">
+          {t("strength_plates_each_side")}
+        </h3>
         <div class="stage">
-          {#if gym}
-            <Button
-              variant={gym.collarOn ? "primary" : "ghost"}
-              shape="square"
-              size="sm"
-              class="collar-toggle"
-              aria-label={t("strength_collars_on_bar")}
-              aria-pressed={gym.collarOn}
-              onclick={() => changeGym({ ...gym, collarOn: !gym.collarOn })}
-              >{@render collarIcon()}</Button
-            >
-          {/if}
+          <Button
+            variant={gym.collarOn ? "primary" : "ghost"}
+            shape="square"
+            size="sm"
+            class="collar-toggle"
+            aria-label={t("strength_collars_on_bar")}
+            aria-pressed={gym.collarOn}
+            onclick={() => changeGym({ ...gym, collarOn: !gym.collarOn })}
+            >{@render collarIcon()}</Button
+          >
           <BarbellDrawing
             {load}
             barKg={fromUnit(bar, unit)}
@@ -349,27 +350,25 @@
             height={220}
           />
         </div>
-        {#if gym}<button
-            type="button"
-            class="gym-line"
-            onclick={() => (view = "setup")}>{gymName(gym)} · {unit}</button
-          >{/if}
+        <button type="button" class="gym-line" onclick={() => (view = "setup")}
+          >{gymName(gym)} · {unit}</button
+        >
       </section>
 
       <section>
         <div class="section-head">
-          <h3>{t("strength_plates_summary")}</h3>
-          {#if gym}<Button
-              variant="ghost"
-              shape="circle"
-              aria-label={t("strength_plates_setup")}
-              onclick={() => (view = "setup")}><Pencil size={18} /></Button
-            >{/if}
+          <h3 class="text-lg font-semibold">{t("strength_plates_summary")}</h3>
+          <Button
+            variant="ghost"
+            shape="circle"
+            aria-label={t("strength_plates_setup")}
+            onclick={() => (view = "setup")}><Pencil size={18} /></Button
+          >
         </div>
         <div class="summary">
           <ul class="parts">
             <li>
-              <span class="label">{t("strength_bar")}</span>
+              <span class="sr-only">{t("strength_bar")}</span>
               <span class="times">× 1</span>
               {@render barGlyph()}
               <span class="weight">{formatKg(bar)} {unit}</span>
@@ -381,7 +380,7 @@
                 kit.colours[plate.weightKg],
               )}
               <li>
-                <span class="label">{t("strength_plates_per_side")}</span>
+                <span class="sr-only">{t("strength_plates_per_side")}</span>
                 <span class="times">× {plate.count}</span>
                 <span
                   class="disc small"
@@ -395,7 +394,7 @@
             {/each}
             {#if kit.collars > 0}
               <li>
-                <span class="label">{t("strength_collars")}</span>
+                <span class="sr-only">{t("strength_collars")}</span>
                 <span class="times">× 1</span>
                 <span class="collar-glyph">{@render collarIcon()}</span>
                 <span class="weight">{formatKg(kit.collars)} {unit}</span>
@@ -521,39 +520,10 @@
     display: grid;
     gap: 1.25rem;
   }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    margin-left: -0.5rem;
-  }
-  .calc-head {
-    margin-left: 0;
-  }
-  .calc-head .title {
-    flex: 1;
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  h2 {
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  h3 {
-    margin-bottom: 0.5rem;
-    font-size: 1rem;
-    font-weight: 600;
-  }
-  .info {
-    color: var(--text-color-kumo-subtle);
-  }
   .section-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-  }
-  .section-head h3 {
-    margin-bottom: 0;
   }
   .stage {
     position: relative;
@@ -563,7 +533,7 @@
     overflow-x: auto;
     border: 1px solid var(--color-kumo-hairline);
     border-radius: 1rem;
-    background: var(--color-kumo-elevated, var(--surface));
+    background: var(--color-kumo-elevated);
   }
   .stage :global(.collar-toggle) {
     position: absolute;
@@ -574,7 +544,6 @@
     margin-top: 0.5rem;
     color: var(--text-color-kumo-subtle);
     font-size: 0.875rem;
-    cursor: pointer;
   }
   .gym-line:hover {
     color: var(--text-color-kumo-default);
@@ -586,7 +555,7 @@
     padding: 1rem;
     border: 1px solid var(--color-kumo-hairline);
     border-radius: 1rem;
-    background: var(--color-kumo-elevated, var(--surface));
+    background: var(--color-kumo-elevated);
   }
   .parts {
     display: flex;
@@ -600,13 +569,6 @@
     gap: 0.25rem;
     min-width: 3.5rem;
     font-variant-numeric: tabular-nums;
-  }
-  .parts .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
   }
   .times {
     color: var(--text-color-kumo-subtle);
@@ -649,12 +611,10 @@
     font-size: 0.875rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    cursor: pointer;
   }
   .disc.small {
     width: 2.75rem;
     height: 2.75rem;
-    cursor: default;
   }
   .chips {
     overflow-x: auto;

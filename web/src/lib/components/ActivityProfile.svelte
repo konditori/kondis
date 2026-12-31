@@ -30,23 +30,17 @@
   const padding = { top: 22, right: 18, bottom: 30, left: 46 };
   const chartWidth = width - padding.left - padding.right;
   const chartHeight = height - padding.top - padding.bottom;
-  const validPoints = $derived(
-    points.filter(
-      (point) =>
-        Number.isFinite(point.distance) && Number.isFinite(point.altitude),
-    ),
-  );
-  const minDistance = $derived(validPoints.at(0)?.distance ?? 0);
-  const maxDistance = $derived(validPoints.at(-1)?.distance ?? 1);
+  const minDistance = $derived(points.at(0)?.distance ?? 0);
+  const maxDistance = $derived(points.at(-1)?.distance ?? 1);
   const rawMinAltitude = $derived(
-    validPoints.length === 0
+    points.length === 0
       ? 0
-      : Math.min(...validPoints.map((point) => point.altitude)),
+      : Math.min(...points.map((point) => point.altitude)),
   );
   const rawMaxAltitude = $derived(
-    validPoints.length === 0
+    points.length === 0
       ? 1
-      : Math.max(...validPoints.map((point) => point.altitude)),
+      : Math.max(...points.map((point) => point.altitude)),
   );
   const altitudePadding = $derived(
     Math.max((rawMaxAltitude - rawMinAltitude) * 0.12, 4),
@@ -62,7 +56,7 @@
     ((maxAltitude - altitude) / Math.max(maxAltitude - minAltitude, 1)) *
       chartHeight;
   const profilePath = $derived(
-    validPoints
+    points
       .map(
         (point, index) =>
           `${index === 0 ? "M" : "L"} ${x(point.distance)} ${y(point.altitude)}`,
@@ -70,13 +64,13 @@
       .join(" "),
   );
   const areaPath = $derived(
-    validPoints.length === 0
+    points.length === 0
       ? ""
-      : `${profilePath} L ${x(validPoints.at(-1)!.distance)} ${padding.top + chartHeight} L ${x(validPoints[0]!.distance)} ${padding.top + chartHeight} Z`,
+      : `${profilePath} L ${x(points.at(-1)!.distance)} ${padding.top + chartHeight} L ${x(points[0]!.distance)} ${padding.top + chartHeight} Z`,
   );
   const selectedPoints = $derived(
     selection
-      ? validPoints.filter(
+      ? points.filter(
           (point) =>
             point.time >= selection.startTime &&
             point.time <= selection.endTime,
@@ -109,7 +103,7 @@
   const externalPoint = $derived(
     pointTime == null
       ? null
-      : validPoints.reduce((closest, point) =>
+      : points.reduce((closest, point) =>
           Math.abs(point.time - pointTime) < Math.abs(closest.time - pointTime)
             ? point
             : closest,
@@ -127,8 +121,8 @@
   );
   const tooltipY = $derived(Math.max(hoveredY - 84, padding.top + 8));
   const previousPoint = $derived(
-    displayedPoint && validPoints.length > 1
-      ? validPoints[Math.max(validPoints.indexOf(displayedPoint) - 1, 0)]
+    displayedPoint && points.length > 1
+      ? points[Math.max(points.indexOf(displayedPoint) - 1, 0)]
       : null,
   );
   const pointSpeed = $derived(
@@ -149,7 +143,7 @@
     const targetDistance =
       minDistance +
       ((graphX - padding.left) / chartWidth) * (maxDistance - minDistance);
-    const nearest = validPoints.reduce((closest, point) =>
+    const nearest = points.reduce((closest, point) =>
       Math.abs(point.distance - targetDistance) <
       Math.abs(closest.distance - targetDistance)
         ? point
@@ -172,7 +166,7 @@
   class="activity-profile min-w-0 px-3 pt-4 pb-2 sm:px-5"
   aria-label={t("elevation_profile")}
 >
-  {#if validPoints.length > 1}
+  {#if points.length > 1}
     <svg
       viewBox={`0 0 ${width} ${height}`}
       role="img"

@@ -2,7 +2,6 @@
   import { runRequest } from "#lib/effect.ts";
 
   import { snapshot } from "$app/navigation";
-  import type * as Micro from "effect/Micro";
   import { onMount, tick, untrack } from "svelte";
 
   import { Check, Search, UserPlus, Users, X } from "@lucide/svelte";
@@ -20,17 +19,14 @@
     socialControllerRequests,
     socialControllerSend,
     socialControllerUnfollow,
+    type PeopleListDtoOutput,
+    type RequestListDtoOutput,
   } from "#lib/api.ts";
   import { afterHydration, FIRST_ROWS } from "#lib/first-answer.ts";
   import { userDisplayName } from "#lib/user-name.ts";
   import { t } from "#lib/i18n.ts";
 
-  type Person = Micro.Micro.Success<
-    ReturnType<typeof socialControllerPeople>
-  >[number];
-  type RequestItem = Micro.Micro.Success<
-    ReturnType<typeof socialControllerRequests>
-  >[number];
+  type Person = PeopleListDtoOutput[number];
   let { data } = $props();
   /** The people a new document came with. The first search is then done already. */
   let first = untrack(() => data.first as Person[] | null);
@@ -40,7 +36,7 @@
   let query = $state("");
   let people = $state<Person[]>(first ?? []);
   /** Null until they have loaded. */
-  let requests = $state<RequestItem[] | null>(null);
+  let requests = $state<RequestListDtoOutput | null>(null);
   let loading = $state(false);
   let showRequests = $state(false);
   let error = $state("");
@@ -104,7 +100,7 @@
           socialControllerPeople({ query: name }, { signal }),
         );
         if (signal.aborted) return;
-        people = found as Person[];
+        people = found;
         void goToPlace(name);
       } catch {
         if (!signal.aborted) error = t("could_not_load_people");
@@ -135,11 +131,9 @@
     if (!showRequests) return;
     error = "";
     try {
-      requests = (await runRequest(
-        socialControllerRequests({
-          direction: "incoming",
-        }),
-      )) as RequestItem[];
+      requests = await runRequest(
+        socialControllerRequests({ direction: "incoming" }),
+      );
     } catch {
       error = t("could_not_load_follow_requests");
     }

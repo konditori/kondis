@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  NO_VIDEOS,
   formatVideoDuration,
   isVideoFile,
   mediaAccept,
   posterUrl,
   splitMedia,
-  videoCapability,
 } from "#lib/video.ts";
 
 describe("formatVideoDuration", () => {
@@ -39,40 +39,6 @@ describe("formatVideoDuration", () => {
   });
 });
 
-describe("videoCapability", () => {
-  it("is off on servers from before videos", () => {
-    expect(
-      videoCapability({ uploads: { imageExtensions: [".jpg"] } }),
-    ).toMatchObject({
-      enabled: false,
-      extensions: [],
-    });
-    expect(videoCapability(null).enabled).toBe(false);
-  });
-
-  it("reads the server's limits and extensions", () => {
-    expect(
-      videoCapability({
-        uploads: {
-          videoExtensions: [".MP4", "mov"],
-          video: {
-            enabled: true,
-            maxBytes: 4_000,
-            chunkBytes: 1_000,
-            maxDurationSeconds: 1_800,
-          },
-        },
-      }),
-    ).toEqual({
-      enabled: true,
-      maxBytes: 4_000,
-      chunkBytes: 1_000,
-      maxDurationSeconds: 1_800,
-      extensions: [".mp4", ".mov"],
-    });
-  });
-});
-
 describe("picking media", () => {
   const extensions = [".mp4", ".mov"];
   const file = (name: string, type = "") => ({ name, type });
@@ -100,10 +66,10 @@ describe("picking media", () => {
   });
 
   it("offers videos in the picker only when the server takes them", () => {
-    expect(mediaAccept(videoCapability(null))).toBe("image/*");
+    expect(mediaAccept(NO_VIDEOS)).toBe("image/*");
     expect(
       mediaAccept({
-        ...videoCapability(null),
+        ...NO_VIDEOS,
         enabled: true,
         extensions: [".mp4"],
       }),
@@ -128,8 +94,8 @@ describe("posterUrl", () => {
   });
 
   it("falls back to a photo's original", () => {
-    expect(posterUrl({ ...item, preview: null, thumbnail: null })).toBe(
-      "/original",
-    );
+    expect(
+      posterUrl({ ...item, kind: "image", preview: null, thumbnail: null }),
+    ).toBe("/original");
   });
 });

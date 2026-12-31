@@ -56,34 +56,40 @@ export function routeEfforts(
   const speeds = dated.map(({ metrics }) =>
     metrics?.avgSpeed && metrics.avgSpeed > 0 ? metrics.avgSpeed : null,
   );
-  const years = dated.map(({ startedAt }) => new Date(startedAt).getFullYear());
-  const overall = ranks(
-    dated.map((_, index) => index),
-    speeds,
-  );
-  const yearly = new Map<number, number>();
-  for (const indices of Map.groupBy(
-    dated.map((_, index) => index),
-    (index) => years[index],
-  ).values())
-    for (const [index, rank] of ranks(indices, speeds)) yearly.set(index, rank);
-  return dated.map((activity, index) => ({
-    activity,
-    year: years[index],
-    speed: speeds[index],
-    overallRank: overall.get(index) ?? null,
-    yearRank: yearly.get(index) ?? null,
+  return rankInTime(
+    dated.map((activity, index) => ({
+      startedAt: activity.startedAt,
+      value: speeds[index],
+      activity,
+    })),
+  ).map(({ entry, ...ranks }) => ({
+    activity: entry.activity,
+    speed: entry.value,
+    ...ranks,
   }));
 }
 
-/** Places 1, 2, 3… among `indices` by speed, fastest first; the earlier of a tie ranks first. */
-function ranks(indices: number[], speeds: (number | null)[]) {
-  return new Map(
-    indices
-      .filter((index) => speeds[index] !== null)
-      .toSorted((a, b) => speeds[b]! - speeds[a]! || a - b)
-      .map((index, place) => [index, place + 1]),
-  );
+/** Each entry with its place, 1, 2, 3…, among all of them and within its year in the viewer's time zone. The highest
+    value ranks first, and of a tie the earlier. Takes the entries oldest first; one without a value gets no place. */
+export function rankInTime<
+  T extends { startedAt: string; value: number | null },
+>(entries: readonly T[]) {
+  const ranked = entries.map((entry) => ({
+    entry,
+    year: new Date(entry.startedAt).getFullYear(),
+    overallRank: null as number | null,
+    yearRank: null as number | null,
+  }));
+  const placed = new Map<number, number>();
+  ranked
+    .filter(({ entry }) => entry.value !== null)
+    .toSorted((a, b) => b.entry.value! - a.entry.value!)
+    .forEach((one, index) => {
+      one.overallRank = index + 1;
+      one.yearRank = (placed.get(one.year) ?? 0) + 1;
+      placed.set(one.year, one.yearRank);
+    });
+  return ranked;
 }
 
 /** A speed as the chart plots it, in the units it is read in: a ride's speed in km/h or mph, a run's pace in

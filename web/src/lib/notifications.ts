@@ -7,10 +7,8 @@ export type ActivityNotification = {
   actor: UserName;
 };
 
-export function notificationBadgeLabel(count: unknown): string | null {
-  if (typeof count !== "number" || !Number.isFinite(count) || count <= 0) {
-    return null;
-  }
+export function notificationBadgeLabel(count: number): string | null {
+  if (count <= 0) return null;
   return count > 20 ? "20+" : String(count);
 }
 

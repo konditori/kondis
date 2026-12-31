@@ -9,7 +9,7 @@
   import { goto } from "$app/navigation";
   import { navigating } from "$app/state";
   import { Button } from "kumo-svelte/components/button";
-  import { onMount } from "svelte";
+  import { onMount, type ComponentProps } from "svelte";
   import { getSdkRequestOptions } from "#lib/api.ts";
   import { runRequest } from "#lib/effect.ts";
   import { requestErrorMessage, t } from "#lib/i18n.ts";
@@ -144,16 +144,15 @@
     store.records
       .filter((r) => r.kind === "e1rm" || r.kind === "heaviest")
       .map((r) => {
-        const name = store.exercise(r.exerciseId)?.name ?? "";
-        return r.kind === "e1rm"
-          ? t("strength_finish_record_e1rm", {
-              name,
-              value: formatWeightIn(r.value, summary.unit),
-            })
-          : t("strength_finish_record_heaviest", {
-              name,
-              value: formatWeightIn(r.value, summary.unit),
-            });
+        return t(
+          r.kind === "e1rm"
+            ? "strength_finish_record_e1rm"
+            : "strength_finish_record_heaviest",
+          {
+            name: store.exercise(r.exerciseId)?.name ?? "",
+            value: formatWeightIn(r.value, summary.unit),
+          },
+        );
       }),
   );
 
@@ -174,15 +173,9 @@
   /** Whether the page was closed, which it can be while the workout is still being saved. */
   let left = false;
 
-  async function finish(input: {
-    name: string;
-    notes: string;
-    feeling: number | null;
-    sleep: number | null;
-    calories: number | null;
-    stress: number | null;
-    completeRemaining: boolean;
-  }) {
+  async function finish(
+    input: Parameters<ComponentProps<typeof FinishSheet>["onfinish"]>[0],
+  ) {
     busy = true;
     finishError = null;
     try {

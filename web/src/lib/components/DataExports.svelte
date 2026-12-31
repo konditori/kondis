@@ -12,6 +12,7 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Radio } from "kumo-svelte/components/radio";
   import { onMount } from "svelte";
+  import { exportControllerDelete, getSdkRequestOptions } from "#lib/api.ts";
   import { fetchResponse, runRequest } from "#lib/effect.ts";
   import { localDate, relativeOrDateTime } from "#lib/format.ts";
   import { preferredLocale, t } from "#lib/i18n.ts";
@@ -94,10 +95,7 @@
   async function remove(id: string) {
     error = "";
     try {
-      const response = await runRequest(
-        fetchResponse(fetch, `/api/v1/exports/${id}`, { method: "DELETE" }),
-      );
-      if (!response.ok) throw new Error();
+      await runRequest(exportControllerDelete({ id }, getSdkRequestOptions()));
       exports = exports.filter((item) => item.id !== id);
     } catch {
       error = t("export_could_not_delete");

@@ -17,7 +17,6 @@
   <LiveActivityView
     activity={data.activity}
     endpoint={`/api/v1/live-activities/shared/${data.token}`}
-    activityTypes={data.activityTypes}
     unitSystem={data.unitSystem}
   />
 </main>

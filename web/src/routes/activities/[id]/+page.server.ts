@@ -13,7 +13,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
     const response = await runRequest(
       activityControllerGetById({ id: params.id }, options),
     );
-    const activity = response as ActivityDetail;
+    const activity = response as unknown as ActivityDetail;
     const strengthSession = activity.strength
       ? await runRequest(
           strengthControllerGetLive(

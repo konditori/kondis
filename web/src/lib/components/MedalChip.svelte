@@ -7,6 +7,15 @@
         ? "text-medal-silver"
         : "text-medal-bronze";
   }
+
+  /** The same colour as a CSS value, for styles, SVG and map markers. */
+  export function medalColour(rank: number): string {
+    return rank === 1
+      ? "var(--medal-gold)"
+      : rank === 2
+        ? "var(--medal-silver)"
+        : "var(--medal-bronze)";
+  }
 </script>
 
 <script lang="ts">

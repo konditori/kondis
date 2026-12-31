@@ -15,25 +15,23 @@ describe("unit preference settings", () => {
         new Response("[]", { headers: { "content-type": "application/json" } }),
       ),
     );
-    const event = () => ({
+    const event = {
       cookies: { get },
       depends: vi.fn(),
       locals: { kondisFetch },
-    });
+      request: new Request("http://localhost/"),
+      untrack: (read: () => unknown) => read(),
+      url: new URL("http://localhost/"),
+    };
 
-    expect(await load(event() as never)).toEqual({
+    expect(await load(event as never)).toMatchObject({
       locale: "en",
-      user: undefined,
       authenticated: true,
       unitSystem: "metric",
       activityTypes: [],
     });
-    expect(await load(event() as never)).toEqual({
-      locale: "en",
-      user: undefined,
-      authenticated: true,
+    expect(await load(event as never)).toMatchObject({
       unitSystem: "imperial",
-      activityTypes: [],
     });
   });
 

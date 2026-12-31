@@ -2,7 +2,6 @@ import * as Micro from "effect/Micro";
 import * as Either from "effect/Either";
 import { forgettingFeed } from "#lib/kept-feed.ts";
 import {
-  anySignal,
   withRequestTimeout,
   type RequestTimeoutOptions,
 } from "#lib/request-timeout.ts";
@@ -12,10 +11,6 @@ export async function runRequest<A, E>(request: Micro.Micro<A, E>): Promise<A> {
   const result = await Micro.runPromise(Micro.either(request));
   if (Either.isLeft(result)) throw result.left;
   return result.right;
-}
-
-export function fromPromise<A>(operation: () => PromiseLike<A>) {
-  return Micro.tryPromise({ try: operation, catch: (cause) => cause });
 }
 
 /**
@@ -31,16 +26,7 @@ export function fetchResponse(
 ) {
   const timedFetch = forgettingFeed(withRequestTimeout(fetchImpl, timeout));
   return Micro.tryPromise({
-    try: (signal) => {
-      const requestedSignal =
-        init?.signal === undefined && input instanceof Request
-          ? input.signal
-          : init?.signal;
-      return timedFetch(input, {
-        ...init,
-        signal: requestedSignal ? anySignal([requestedSignal, signal]) : signal,
-      });
-    },
+    try: () => timedFetch(input, init),
     catch: (cause) => cause,
   });
 }

@@ -54,8 +54,5 @@ describe("notificationBadgeLabel", () => {
     expect(notificationBadgeLabel(3)).toBe("3");
     expect(notificationBadgeLabel(20)).toBe("20");
     expect(notificationBadgeLabel(21)).toBe("20+");
-    expect(notificationBadgeLabel(undefined)).toBeNull();
-    expect(notificationBadgeLabel(null)).toBeNull();
-    expect(notificationBadgeLabel("4")).toBeNull();
   });
 });

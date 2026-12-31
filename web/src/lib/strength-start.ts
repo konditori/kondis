@@ -2,7 +2,6 @@ import { strengthControllerStart } from "@kondis/sdk/effect";
 import { goto } from "$app/navigation";
 import { getSdkRequestOptions } from "#lib/api.ts";
 import { runRequest } from "#lib/effect.ts";
-import { uuid } from "#lib/strength.ts";
 
 /**
  * Starts a strength workout, empty or from a past workout or a routine, and
@@ -17,7 +16,7 @@ export async function startWorkout({
       strengthControllerStart(
         {
           workoutCreateDto: {
-            id: uuid(),
+            id: crypto.randomUUID(),
             startedAt: new Date().toISOString(),
             timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
             repeatWorkoutId,

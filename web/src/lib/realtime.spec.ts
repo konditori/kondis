@@ -1,8 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import {
   activityEventsOpen,
-  parseLiveActivityEvent,
-  parseNotificationEvent,
+  parseEvent,
   subscribeToActivityEvents,
   subscribeToJobEvents,
 } from "#lib/realtime.ts";
@@ -37,6 +36,15 @@ class TestWebSocket {
   }
 }
 
+/** Answers every request for a ticket. */
+function stubTicket() {
+  const fetchMock = vi.fn(() =>
+    Promise.resolve(Response.json({ token: "a".repeat(64) }, { status: 201 })),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
 beforeEach(() => {
   TestWebSocket.sockets = [];
   vi.stubGlobal("WebSocket", TestWebSocket);
@@ -54,85 +62,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("parseNotificationEvent", () => {
+describe("parseEvent", () => {
   it("recognizes a like notification created event", () => {
-    expect(
-      parseNotificationEvent(
-        JSON.stringify({
-          type: "notification.created",
-          notification: {
-            recipientId: "recipient-id",
-            id: "notification-id",
-            type: "activity_like",
-            createdAt: "2026-08-18T12:00:00.000Z",
-            activityId: "activity-id",
-          },
-        }),
-      ),
-    ).toMatchObject({
+    const event = {
       type: "notification.created",
       notification: {
+        recipientId: "recipient-id",
         id: "notification-id",
         type: "activity_like",
+        createdAt: "2026-08-18T12:00:00.000Z",
+        activityId: "activity-id",
       },
-    });
+    };
+    expect(parseEvent(JSON.stringify(event))).toEqual(event);
   });
 
-  it("ignores malformed notification messages", () => {
-    expect(parseNotificationEvent("not json")).toBeNull();
-    expect(
-      parseNotificationEvent(
-        JSON.stringify({ type: "notification.created", notification: {} }),
-      ),
-    ).toBeNull();
-  });
-});
-
-describe("parseLiveActivityEvent", () => {
-  it("recognizes a live activity updated event", () => {
-    expect(
-      parseLiveActivityEvent(
-        JSON.stringify({
-          type: "live-activity.updated",
-          userId: "user-id",
-          activity: {
-            id: "activity-id",
-            status: "recording",
-            elapsedSeconds: 120,
-            distanceMeters: 500,
-            lastSequence: 12,
-            recordedAt: "2026-09-08T12:00:00.000Z",
-            position: [18.06, 59.33],
-          },
-        }),
-      ),
-    ).toMatchObject({
-      type: "live-activity.updated",
-      userId: "user-id",
-      activity: { id: "activity-id", distanceMeters: 500 },
-    });
-  });
-
-  it("ignores malformed live activity messages", () => {
-    expect(parseLiveActivityEvent("not json")).toBeNull();
-    expect(
-      parseLiveActivityEvent(
-        JSON.stringify({ type: "live-activity.updated", activity: {} }),
-      ),
-    ).toBeNull();
+  it.each([
+    "not json",
+    "null",
+    JSON.stringify({ type: "newer.event" }),
+    JSON.stringify({ type: "notification.created" }),
+    JSON.stringify({ type: "notification.created", notification: {} }),
+    JSON.stringify({ type: "live-activity.updated", activity: {} }),
+  ])("ignores %s", (message) => {
+    expect(parseEvent(message)).toBeNull();
   });
 });
 
 describe("subscribeToActivityEvents", () => {
   it("shares one ticket and WebSocket between subscribers for the same URL", async () => {
-    const fetchMock = vi.fn(() =>
-      Promise.resolve(
-        new Response(JSON.stringify({ token: "a".repeat(64) }), {
-          status: 201,
-        }),
-      ),
-    );
-    vi.stubGlobal("fetch", fetchMock);
+    const fetchMock = stubTicket();
     const onFirstActivity = vi.fn();
     const onSecondActivity = vi.fn();
 
@@ -166,16 +125,7 @@ describe("subscribeToActivityEvents", () => {
 
   it("says whether events may have been missed when the socket opens", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(() =>
-        Promise.resolve(
-          new Response(JSON.stringify({ token: "d".repeat(64) }), {
-            status: 201,
-          }),
-        ),
-      ),
-    );
+    stubTicket();
     const onConnected = vi.fn();
 
     const unsubscribe = subscribeToActivityEvents(
@@ -198,14 +148,7 @@ describe("subscribeToActivityEvents", () => {
   });
 
   it("forwards live activity events to the onLiveActivity listener", async () => {
-    const fetchMock = vi.fn(() =>
-      Promise.resolve(
-        new Response(JSON.stringify({ token: "c".repeat(64) }), {
-          status: 201,
-        }),
-      ),
-    );
-    vi.stubGlobal("fetch", fetchMock);
+    stubTicket();
     const onLiveActivity = vi.fn();
 
     const unsubscribe = subscribeToActivityEvents(
@@ -260,10 +203,7 @@ describe("subscribeToActivityEvents", () => {
 });
 
 it("knows whether a new subscriber joins an open connection", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ token: "a".repeat(64) })),
-  );
+  stubTicket();
   const url = "wss://example.test/events";
   expect(activityEventsOpen(url)).toBe(false);
   const unsubscribe = subscribeToActivityEvents(url, vi.fn(), vi.fn());
@@ -278,10 +218,7 @@ it("knows whether a new subscriber joins an open connection", async () => {
 
 it("updates the jobs after a lost connection, and not after the first one", async () => {
   vi.useFakeTimers();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ token: "a".repeat(64) })),
-  );
+  stubTicket();
   const onUpdate = vi.fn();
   const unsubscribe = subscribeToJobEvents("wss://example.test/jobs", onUpdate);
   await vi.waitFor(() => expect(TestWebSocket.sockets).toHaveLength(1));

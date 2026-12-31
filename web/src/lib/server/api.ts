@@ -16,10 +16,6 @@ export function getServerSdkRequestOptions(fetchImpl: typeof fetch) {
   };
 }
 
-export function apiEndpointUrl(path: string): URL {
-  return apiUrl(`api/${path.replace(/^\//, "")}`);
-}
-
 /**
  * The address of the realtime socket. With `apiBound`, the API is a service
  * binding and this server also answers /events, so a plain HTTP socket keeps

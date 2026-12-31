@@ -38,11 +38,11 @@ describe("activityMapType", () => {
   });
 
   it("uses the map type picked for the activity", () => {
-    expect(activityMapType(types, { sport: run, mapType: "heatmap" })).toBe(
-      ActivityMapType.Heatmap,
-    );
-    expect(activityMapType(types, { sport: soccer, mapType: "route" })).toBe(
-      ActivityMapType.Route,
-    );
+    expect(
+      activityMapType(types, { sport: run, mapType: ActivityMapType.Heatmap }),
+    ).toBe(ActivityMapType.Heatmap);
+    expect(
+      activityMapType(types, { sport: soccer, mapType: ActivityMapType.Route }),
+    ).toBe(ActivityMapType.Route);
   });
 });

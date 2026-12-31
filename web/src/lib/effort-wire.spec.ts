@@ -19,7 +19,7 @@ const efforts = Array.from({ length: 400 }, (_, index) => {
   };
 });
 
-const history: BestEffortHistory = {
+const history = {
   sport: "run",
   type: "5k",
   valueKind: "duration",
@@ -28,7 +28,7 @@ const history: BestEffortHistory = {
   duration: null,
   options: [{ type: "5k", valueKind: "duration" }],
   efforts,
-};
+} as BestEffortHistory;
 
 const trip = (value: BestEffortHistory) => unpackHistory(packHistory(value));
 

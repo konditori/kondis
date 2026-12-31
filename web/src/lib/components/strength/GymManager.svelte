@@ -15,7 +15,6 @@
   import {
     formatKg,
     newGym,
-    uuid,
     type Gym,
     type WeightUnit,
   } from "#lib/strength.ts";
@@ -59,7 +58,7 @@
   function add(event: SubmitEvent) {
     event.preventDefault();
     const gym = {
-      ...newGym(unit, uuid(), name.trim() || null),
+      ...newGym(unit, crypto.randomUUID(), name.trim() || null),
       active: !gyms.some((one) => one.unit === unit),
     };
     name = "";
@@ -88,20 +87,20 @@
   />
 {:else}
   <div class="manager">
-    {#if heading}<header class="head">
+    {#if heading}<header class="-ml-2 flex items-center gap-2">
         {#if onback}<Button
             variant="ghost"
             shape="circle"
             aria-label={t("back")}
             onclick={onback}><ArrowLeft size={20} /></Button
           >{/if}
-        <h2>{t("strength_gyms")}</h2>
+        <h2 class="text-xl font-semibold">{t("strength_gyms")}</h2>
       </header>{/if}
-    <p class="hint">{t("strength_gyms_hint")}</p>
+    <p class="text-kumo-subtle">{t("strength_gyms_hint")}</p>
 
     {#each ["kg", "lb"] as const as group (group)}
       <section>
-        <h3>{unitName(group)}</h3>
+        <h3 class="mb-2 text-lg font-semibold">{unitName(group)}</h3>
         <ul class="list">
           {#each gyms.filter((gym) => gym.unit === group) as gym (gym.id)}
             <li>
@@ -136,7 +135,7 @@
     {/each}
 
     <form class="new" onsubmit={add}>
-      <h3>{t("strength_gym_add")}</h3>
+      <h3 class="mb-2 text-lg font-semibold">{t("strength_gym_add")}</h3>
       <Input
         label={t("strength_gym_name")}
         placeholder={gymName({ name: null, unit })}
@@ -166,24 +165,6 @@
   .manager {
     display: grid;
     gap: 1.25rem;
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-left: -0.5rem;
-  }
-  h2 {
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-  h3 {
-    margin-bottom: 0.5rem;
-    font-size: 1rem;
-    font-weight: 600;
-  }
-  .hint {
-    color: var(--text-color-kumo-subtle);
   }
   .list {
     display: grid;
@@ -215,7 +196,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    color: var(--color-kumo-success, var(--success));
+    color: var(--color-kumo-success);
     font-size: 0.875rem;
     font-weight: 600;
   }

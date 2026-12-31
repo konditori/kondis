@@ -24,7 +24,13 @@
   import type { UnitSystem } from "#lib/units.ts";
   import UserAvatar from "#lib/components/UserAvatar.svelte";
   import DataExports from "#lib/components/DataExports.svelte";
-  import { DataExportScope } from "@kondis/sdk";
+  import SettingsSection from "#lib/components/SettingsSection.svelte";
+  import {
+    DataExportScope,
+    getSdkRequestOptions,
+    userControllerDeleteAvatar,
+    userControllerUpdateMe,
+  } from "#lib/api.ts";
   import { userDisplayName } from "#lib/user-name.ts";
   import { t } from "#lib/i18n.ts";
 
@@ -67,23 +73,17 @@
     nameBusy = true;
     nameError = "";
     try {
-      const response = await runRequest(
-        fetchResponse(fetch, "/api/v1/users/me", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            firstName: firstName.trim(),
-            lastName: lastName.trim(),
-          }),
-        }),
+      await runRequest(
+        userControllerUpdateMe(
+          {
+            userUpdateDto: {
+              firstName: firstName.trim(),
+              lastName: lastName.trim(),
+            },
+          },
+          getSdkRequestOptions(),
+        ),
       );
-      if (!response.ok) throw new Error();
-      const saved = (await response.json()) as {
-        firstName: string;
-        lastName: string;
-      };
-      firstName = saved.firstName;
-      lastName = saved.lastName;
       window.location.reload();
     } catch {
       nameError = t("could_not_save_name");
@@ -132,12 +132,7 @@
     avatarBusy = true;
     avatarError = "";
     try {
-      const response = await runRequest(
-        fetchResponse(fetch, "/api/v1/users/me/avatar", {
-          method: "DELETE",
-        }),
-      );
-      if (!response.ok) throw new Error();
+      await runRequest(userControllerDeleteAvatar(getSdkRequestOptions()));
       await invalidate(ACCOUNT_DEPENDENCY);
     } catch {
       avatarError = t("could_not_remove_profile_picture");
@@ -148,15 +143,6 @@
 </script>
 
 <svelte:head><title>{t("settings")} · Kondis</title></svelte:head>
-
-{#snippet sectionIntro(title: string, description?: string)}
-  <div class="grid content-start gap-1.5">
-    <h2 class="text-lg font-semibold">{title}</h2>
-    {#if description}<p class="text-base text-kumo-subtle">
-        {description}
-      </p>{/if}
-  </div>
-{/snippet}
 
 <div class="mx-auto w-full max-w-4xl px-4 py-8 md:px-8 md:py-10">
   <PageHeader title={t("settings")} description={t("choose_activity_display")}>
@@ -171,10 +157,7 @@
   </PageHeader>
 
   <div class="divide-y divide-kumo-hairline border-t border-kumo-hairline">
-    <section
-      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
-    >
-      {@render sectionIntro(t("your_name"), t("name_description"))}
+    <SettingsSection title={t("your_name")} description={t("name_description")}>
       <LayerCard class="grid gap-5 px-5 py-4">
         <div class="grid gap-4 sm:grid-cols-2">
           <Input
@@ -204,15 +187,12 @@
             >{/if}
         </div>
       </LayerCard>
-    </section>
+    </SettingsSection>
 
-    <section
-      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+    <SettingsSection
+      title={t("profile_picture")}
+      description={t("profile_picture_description")}
     >
-      {@render sectionIntro(
-        t("profile_picture"),
-        t("profile_picture_description"),
-      )}
       <LayerCard class="flex flex-wrap items-center gap-5 px-5 py-4">
         <UserAvatar
           name={data.user ? userDisplayName(data.user) : t("you")}
@@ -246,13 +226,14 @@
             </p>{/if}
         </div>
       </LayerCard>
-    </section>
+    </SettingsSection>
 
-    <form
+    <SettingsSection
+      as="form"
+      title={t("units_of_measurement")}
+      description={t("units_account_hint")}
       method="POST"
-      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
     >
-      {@render sectionIntro(t("units_of_measurement"), t("units_account_hint"))}
       <LayerCard class="grid gap-5 px-5 py-4">
         <Radio
           name="unitSystem"
@@ -275,25 +256,19 @@
         </div>
         {#if form?.error}<Banner variant="error" text={t(form.error)} />{/if}
       </LayerCard>
-    </form>
+    </SettingsSection>
 
-    <section
-      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+    <SettingsSection
+      title={t("data_export_title")}
+      description={t("data_export_description")}
     >
-      {@render sectionIntro(
-        t("data_export_title"),
-        t("data_export_description"),
-      )}
       <DataExports scope={DataExportScope.User} />
-    </section>
+    </SettingsSection>
 
-    <section
-      class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+    <SettingsSection
+      title={t("import_data_title")}
+      description={t("import_data_description")}
     >
-      {@render sectionIntro(
-        t("import_data_title"),
-        t("import_data_description"),
-      )}
       <LayerCard class="grid divide-y divide-kumo-hairline p-0">
         {#each imports as item (item.href)}
           <a
@@ -317,6 +292,6 @@
           </a>
         {/each}
       </LayerCard>
-    </section>
+    </SettingsSection>
   </div>
 </div>

@@ -5,7 +5,6 @@
     type StrengthPreferencesDtoOutput,
   } from "@kondis/sdk/effect";
   import { Button } from "kumo-svelte/components/button";
-  import { ClipboardText } from "kumo-svelte/components/clipboard-text";
   import { Dialog } from "kumo-svelte/components/dialog";
   import { Input } from "kumo-svelte/components/input";
   import { Switch } from "kumo-svelte/components/switch";
@@ -14,6 +13,7 @@
   import { t } from "#lib/i18n.ts";
   import type { WorkoutStore } from "#lib/workout-store.svelte.ts";
   import { Warehouse } from "@lucide/svelte";
+  import CopyField from "#lib/components/CopyField.svelte";
   import GymManager from "./GymManager.svelte";
 
   let { store, onclose }: { store: WorkoutStore; onclose: () => void } =
@@ -201,15 +201,7 @@
       >
     {/if}
     {#if link}
-      <ClipboardText
-        class="w-full"
-        text={link}
-        tooltip={{
-          text: t("copy_to_clipboard"),
-          copiedText: t("copied_to_clipboard"),
-        }}
-        labels={{ copyAction: t("copy_to_clipboard") }}
-      />
+      <CopyField text={link} />
     {/if}
     {#if error}<p role="alert" class="text-kumo-danger">{error}</p>{/if}
     <div class="flex justify-end gap-2">

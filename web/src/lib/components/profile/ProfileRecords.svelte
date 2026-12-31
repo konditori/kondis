@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ProfileRecordsDtoOutput } from "@kondis/sdk";
   import { LayerCard } from "kumo-svelte/components/layer-card";
-  import { dateTimeFormat, distance, effortDuration } from "#lib/format.ts";
+  import { distance, effortDuration, shortDate } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
     formatStrengthEstimate,
@@ -19,12 +19,6 @@
     unitSystem: UnitSystem;
   } = $props();
 
-  const dateFormat = dateTimeFormat({
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-
   type Tile = {
     key: string;
     label: string;
@@ -40,7 +34,7 @@
             key: "run5k",
             label: t("profile_fastest_5k"),
             value: effortDuration(records.run5k.value),
-            caption: dateFormat.format(new Date(records.run5k.startedAt)),
+            caption: shortDate(records.run5k.startedAt),
             href: own
               ? "/best-efforts/run/5k"
               : `/activities/${records.run5k.activityId}`,
@@ -53,7 +47,7 @@
             key: "longestRide",
             label: t("profile_longest_ride"),
             value: distance(records.longestRide.value, unitSystem),
-            caption: dateFormat.format(new Date(records.longestRide.startedAt)),
+            caption: shortDate(records.longestRide.startedAt),
             href: own
               ? "/best-efforts/ride/longest_ride"
               : `/activities/${records.longestRide.activityId}`,

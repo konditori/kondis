@@ -91,13 +91,10 @@ describe("withRequestTimeout", () => {
     expect(timeout).not.toHaveBeenCalled();
   });
 
-  it("works where AbortSignal.timeout and AbortSignal.any are missing", async () => {
+  it("works where AbortSignal.any is missing", async () => {
     vi.stubGlobal(
       "AbortSignal",
-      Object.assign(Object.create(AbortSignal), {
-        timeout: undefined,
-        any: undefined,
-      }),
+      Object.assign(Object.create(AbortSignal), { any: undefined }),
     );
     const timedOut = await withRequestTimeout(hanging, { timeoutMs: 10 })(
       "/api/v1/auth/me",
@@ -226,8 +223,7 @@ describe("API helpers", () => {
 
     const inner = vi.fn<typeof fetch>(() => Promise.resolve(new Response()));
     await runRequest(fetchResponse(inner, "/mcp", {}, { timeoutMs: null }));
-    const signal = inner.mock.calls[0][1]?.signal;
-    expect(signal?.aborted).toBe(false);
+    expect(inner).toHaveBeenCalledWith("/mcp", {});
   });
 
   it("explain a time-out in the user's language", () => {

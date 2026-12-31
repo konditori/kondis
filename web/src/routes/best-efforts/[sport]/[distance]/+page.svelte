@@ -24,15 +24,15 @@
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
   import BestEffortTabs from "#lib/components/BestEffortTabs.svelte";
-  import MedalChip from "#lib/components/MedalChip.svelte";
+  import MedalChip, { medalText } from "#lib/components/MedalChip.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
   import RecordPodium from "#lib/components/RecordPodium.svelte";
   import {
     activityName,
     bestEffortValue,
-    dateTimeFormat,
     duration,
     pace,
+    shortDate,
   } from "#lib/format.ts";
   import { historyRows } from "#lib/history-rows.svelte.ts";
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
@@ -128,12 +128,6 @@
       history.efforts.findIndex((effort) => effort.activityId === activityId),
     );
   }
-
-  const dates = dateTimeFormat({
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 
   function selectEffort(type: string) {
     if (history) void goto(`/best-efforts/${history.sport}/${type}`);
@@ -241,7 +235,7 @@
             name: effort.activityName,
             sport: effort.sport,
           }),
-          date: dates.format(new Date(effort.startedAt)),
+          date: shortDate(effort.startedAt),
           href: `/activities/${effort.activityId}`,
         }))}
       />
@@ -289,11 +283,7 @@
                 class={[
                   "text-base font-semibold tabular-nums",
                   effort.overallRank <= 3
-                    ? effort.overallRank === 1
-                      ? "text-medal-gold"
-                      : effort.overallRank === 2
-                        ? "text-medal-silver"
-                        : "text-medal-bronze"
+                    ? medalText(effort.overallRank)
                     : "text-kumo-inactive",
                 ]}
                 >{effort.overallRank <= 3
@@ -302,7 +292,7 @@
               >
               <span class="grid min-w-0 gap-0.5">
                 <strong class="text-base font-medium"
-                  >{dates.format(new Date(effort.startedAt))}</strong
+                  >{shortDate(effort.startedAt)}</strong
                 >
                 <span class="truncate text-base text-kumo-subtle"
                   >{activityName({

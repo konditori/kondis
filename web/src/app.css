@@ -24,16 +24,12 @@
   --color-signal-soft: var(--accent-soft);
   --color-signal-text: var(--accent-text);
   --color-on-signal: var(--on-accent);
-  --color-page: var(--page);
   --color-shell: var(--shell);
   --color-like: var(--like);
   --color-medal-gold: var(--medal-gold);
   --color-medal-gold-soft: var(--medal-gold-soft);
   --color-medal-silver: var(--medal-silver);
   --color-medal-bronze: var(--medal-bronze);
-  --color-chart-route: var(--chart-route);
-  --color-chart-heart: var(--chart-heart);
-  --color-chart-power: var(--chart-power);
 }
 
 /*
@@ -44,7 +40,6 @@
   /* Filled actions carry white text, so they use a deeper orange than the
      signal color to keep WCAG AA contrast. */
   --accent-fill: #b0460d;
-  --on-accent-fill: #ffffff;
 
   --color-kumo-canvas: var(--page);
   --color-kumo-elevated: var(--surface-muted);

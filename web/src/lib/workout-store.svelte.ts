@@ -17,14 +17,10 @@ import { getSdkRequestOptions } from "#lib/api.ts";
 import { runRequest } from "#lib/effect.ts";
 import type { StrengthWorkoutEvent } from "#lib/realtime.ts";
 import {
-  addToBests,
-  detectRecords,
-  emptyBests,
   fromUnit,
   planWarmups,
   positionAfter,
   targetRpeFrom,
-  uuid,
   workoutRecordStates,
   workoutUnit,
   type WeightUnit,
@@ -123,39 +119,6 @@ export class WorkoutStore {
     return this.doc.workout;
   }
 
-  records = $derived.by(() => {
-    const records: Workout["records"] = [];
-    const bests = new Map(
-      this.doc.context.bests.map((best) => [best.exerciseId, best]),
-    );
-    const formula = this.doc.context.preferences.e1rmFormula;
-    for (const block of this.workout.blocks) {
-      let best = bests.get(block.exerciseId) ?? {
-        ...emptyBests(),
-        exerciseId: block.exerciseId,
-      };
-      for (const set of block.sets) {
-        const lift = { ...set, completed: set.completedAt !== null };
-        for (const record of detectRecords(best, lift, formula)) {
-          records.push({
-            ...record,
-            kind: record.kind as Workout["records"][number]["kind"],
-            setId: set.id,
-            exerciseId: block.exerciseId,
-            weightKg: set.weightKg!,
-            reps: set.reps!,
-          });
-        }
-        best = {
-          exerciseId: block.exerciseId,
-          ...addToBests(best, lift, formula),
-        };
-      }
-      bests.set(block.exerciseId, best);
-    }
-    return records;
-  });
-
   exercise(id: string): Exercise | undefined {
     return this.doc.context.exercises.find((exercise) => exercise.id === id);
   }
@@ -172,6 +135,18 @@ export class WorkoutStore {
       this.workout.blocks,
       this.doc.context.bests,
       this.doc.context.preferences.e1rmFormula,
+    ),
+  );
+
+  /** The records of the sets done so far, in the workout's order. */
+  records = $derived(
+    this.workout.blocks.flatMap(({ exerciseId, sets }) =>
+      sets.flatMap(({ id }) => {
+        const state = this.recordStates.get(id);
+        return state && !state.pending
+          ? state.records.map((record) => ({ ...record, exerciseId }))
+          : [];
+      }),
     ),
   );
 
@@ -208,7 +183,7 @@ export class WorkoutStore {
       this.updateBlock(replacement, { exerciseId: exercise.id });
       return;
     }
-    const blockId = uuid();
+    const blockId = crypto.randomUUID();
     this.#push({
       type: Type6.BlockUpsert,
       id: blockId,
@@ -270,9 +245,9 @@ export class WorkoutStore {
     if (block.supersetKey && block.supersetKey === next.supersetKey) {
       // An exercise left alone is no superset.
       setKey(before, before.length > 1 ? block.supersetKey : null);
-      setKey(after, after.length > 1 ? uuid() : null);
+      setKey(after, after.length > 1 ? crypto.randomUUID() : null);
     } else {
-      const key = block.supersetKey ?? next.supersetKey ?? uuid();
+      const key = block.supersetKey ?? next.supersetKey ?? crypto.randomUUID();
       setKey([...before, ...after], key);
     }
   }
@@ -306,13 +281,10 @@ export class WorkoutStore {
       ({ kind, completedAt }) => kind === "warmup" && completedAt === null,
     ))
       this.removeSet(set.id);
-    const sets = block.sets.filter(
-      ({ kind, completedAt }) => kind !== "warmup" || completedAt !== null,
-    );
-    const firstOther = sets.find(({ kind }) => kind !== "warmup");
+    const firstOther = block.sets.find(({ kind }) => kind !== "warmup");
     if (!firstOther) return;
     const lower =
-      sets
+      block.sets
         .filter(
           ({ kind, position }) =>
             kind === "warmup" && position < firstOther.position,
@@ -322,20 +294,13 @@ export class WorkoutStore {
     for (const [index, step] of plan.steps.entries())
       this.#push({
         type: Type8.SetUpsert,
-        id: uuid(),
+        id: crypto.randomUUID(),
         blockId: block.id,
         position: lower + gap * (index + 1),
         kind: StrengthSetKind.Warmup,
         weightKg: fromUnit(step.weight, plan.unit),
         reps: step.reps,
         enteredUnit: plan.unit === "lb" ? EnteredUnit.Lb : EnteredUnit.Kg,
-        durationSeconds: null,
-        distanceM: null,
-        rpe: null,
-        rir: null,
-        failed: false,
-        maxReps: false,
-        completedAt: null,
       });
   }
 
@@ -347,8 +312,6 @@ export class WorkoutStore {
         | "weightKg"
         | "reps"
         | "enteredUnit"
-        | "rpe"
-        | "rir"
         | "targetRpe"
         | "durationSeconds"
         | "distanceM"
@@ -372,7 +335,7 @@ export class WorkoutStore {
     }
     this.#push({
       type: Type8.SetUpsert,
-      id: uuid(),
+      id: crypto.randomUUID(),
       blockId,
       position,
       kind: kind as StrengthSetKind,
@@ -387,12 +350,7 @@ export class WorkoutStore {
         (this.unit === "lb" ? EnteredUnit.Lb : EnteredUnit.Kg),
       durationSeconds: values.durationSeconds ?? last?.durationSeconds ?? null,
       distanceM: values.distanceM ?? last?.distanceM ?? null,
-      rpe: values.rpe ?? null,
-      rir: values.rir ?? null,
       targetRpe: values.targetRpe ?? null,
-      failed: false,
-      maxReps: false,
-      completedAt: null,
     });
   }
 
@@ -441,8 +399,7 @@ export class WorkoutStore {
   missing field is returned so the caller can ask for it.
   */
   toggleSet(set: WorkoutSet, block: Block): "weight" | "reps" | null {
-    const done = set.completedAt === null;
-    if (!done) {
+    if (set.completedAt !== null) {
       this.updateSet(set, block.id, { completedAt: null });
       return null;
     }
@@ -459,7 +416,6 @@ export class WorkoutStore {
     if (needsReps && changes.reps === null) return "reps";
     this.updateSet(set, block.id, changes);
     if (
-      done &&
       set.kind !== "warmup" &&
       this.doc.context.preferences.restTimer &&
       this.doc.context.preferences.autoStartRest
@@ -649,7 +605,7 @@ export class WorkoutStore {
     this.#lastOpAt = Math.max(Date.now(), this.#lastOpAt + 1);
     const op = {
       ...partial,
-      opId: uuid(),
+      opId: crypto.randomUUID(),
       at: new Date(this.#lastOpAt).toISOString(),
     } as Op;
     this.#applyLocal(op);

@@ -4,15 +4,15 @@
   import { onMount } from "svelte";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
-  import { ClipboardText } from "kumo-svelte/components/clipboard-text";
   import { Input } from "kumo-svelte/components/input";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import { Loader } from "kumo-svelte/components/loader";
   import { Radio } from "kumo-svelte/components/radio";
   import { Tabs } from "kumo-svelte/components/tabs";
   import { TagInput } from "kumo-svelte/components/tag-input";
-  import { ArrowLeft } from "@lucide/svelte";
+  import CopyField from "#lib/components/CopyField.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
+  import SettingsSection from "#lib/components/SettingsSection.svelte";
   import PermissionPicker from "#lib/components/PermissionPicker.svelte";
   import { dateTimeFormat } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
@@ -177,39 +177,12 @@
 
 <svelte:head><title>{t("connected_apps")} · Kondis</title></svelte:head>
 
-{#snippet sectionIntro(title: string, description?: string)}
-  <div class="grid content-start gap-1.5">
-    <h2 class="text-lg font-semibold">{title}</h2>
-    {#if description}<p class="text-base text-kumo-subtle">
-        {description}
-      </p>{/if}
-  </div>
-{/snippet}
-
-{#snippet copyable(value: string)}
-  <ClipboardText
-    class="w-full"
-    text={value}
-    tooltip={{
-      text: t("copy_to_clipboard"),
-      copiedText: t("copied_to_clipboard"),
-    }}
-    labels={{ copyAction: t("copy_to_clipboard") }}
-  />
-{/snippet}
-
 <div class="mx-auto w-full max-w-4xl px-4 py-8 md:px-8 md:py-10">
   <PageHeader
     title={t("connected_apps")}
     description={t("connected_apps_description")}
-  >
-    {#snippet lead()}
-      <a
-        class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
-        href="/settings"><ArrowLeft size={16} /> {t("settings")}</a
-      >
-    {/snippet}
-  </PageHeader>
+    back={{ href: "/settings", label: t("settings") }}
+  />
 
   {#if error}<Banner class="mb-6" variant="error" text={error} />{/if}
 
@@ -220,18 +193,15 @@
     </p>
   {:else}
     <div class="divide-y divide-kumo-hairline border-t border-kumo-hairline">
-      <section
-        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      <SettingsSection
+        title={t("create_an_api_key")}
+        description={t("create_api_key_description")}
       >
-        {@render sectionIntro(
-          t("create_an_api_key"),
-          t("create_api_key_description"),
-        )}
         <LayerCard class="grid gap-5 px-5 py-4">
           {#if apiEndpoint}
             <div class="grid gap-2">
               <span class="text-base font-medium">{t("api_url")}</span>
-              {@render copyable(apiEndpoint)}
+              <CopyField text={apiEndpoint} />
             </div>
           {/if}
           <form
@@ -310,7 +280,7 @@
                 {t("copy_key_once")}
               </p>
               <span class="sr-only">{t("new_api_key")}</span>
-              {@render copyable(secret)}
+              <CopyField text={secret} />
               <Button
                 class="w-max"
                 size="sm"
@@ -322,12 +292,9 @@
             </div>
           {/if}
         </LayerCard>
-      </section>
+      </SettingsSection>
 
-      <section
-        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
-      >
-        {@render sectionIntro(t("your_connections"))}
+      <SettingsSection title={t("your_connections")}>
         {#if connections.length === 0}
           <p class="text-base text-kumo-subtle">{t("no_connected_apps")}</p>
         {:else}
@@ -376,36 +343,31 @@
             {/each}
           </LayerCard>
         {/if}
-      </section>
+      </SettingsSection>
 
-      <section
-        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      <SettingsSection
+        title={t("connect_an_assistant")}
+        description={endpoint
+          ? t("connect_an_assistant_description")
+          : t("mcp_disabled_description")}
       >
-        {@render sectionIntro(
-          t("connect_an_assistant"),
-          endpoint
-            ? t("connect_an_assistant_description")
-            : t("mcp_disabled_description"),
-        )}
         {#if endpoint}
           <LayerCard class="grid gap-2 px-5 py-4">
             <span class="text-base font-medium">{t("mcp_server_url")}</span>
-            {@render copyable(endpoint)}
+            <CopyField text={endpoint} />
           </LayerCard>
         {/if}
-      </section>
+      </SettingsSection>
 
-      <form
-        class="grid gap-4 py-8 md:grid-cols-[15rem_minmax(0,1fr)] md:gap-8"
+      <SettingsSection
+        as="form"
+        title={t("assistant_preferences")}
+        description={t("assistant_preferences_description")}
         onsubmit={(e) => {
           e.preventDefault();
           void savePreferences();
         }}
       >
-        {@render sectionIntro(
-          t("assistant_preferences"),
-          t("assistant_preferences_description"),
-        )}
         <LayerCard class="grid gap-5 px-5 py-4">
           <Input
             label={t("timezone")}
@@ -433,7 +395,7 @@
               >{/if}
           </div>
         </LayerCard>
-      </form>
+      </SettingsSection>
     </div>
   {/if}
 </div>

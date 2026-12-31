@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CopyField from "#lib/components/CopyField.svelte";
   import LiveStrengthCard from "#lib/components/strength/LiveStrengthCard.svelte";
   import { fetchResponse, runRequest } from "#lib/effect.ts";
 
@@ -16,17 +17,14 @@
   import { goto, invalidateAll } from "$app/navigation";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
-  import { ClipboardText } from "kumo-svelte/components/clipboard-text";
   import { LayerCard } from "kumo-svelte/components/layer-card";
   import LiveRouteMap from "#lib/components/LiveRouteMap.svelte";
-  import { activityTypeLabel } from "#lib/activity-types.ts";
   import { forgetFeed } from "#lib/kept-feed.ts";
   import {
     followLiveActivity,
     followSharedLink,
     refreshLiveActivity,
   } from "#lib/live-activity.ts";
-  import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
   import type { LiveActivity } from "#lib/types.ts";
   import type { UnitSystem } from "#lib/units.ts";
   import { distance, duration } from "#lib/format.ts";
@@ -36,14 +34,12 @@
     // Not $bindable, which would wrap every point of the route in a proxy on each poll.
     activity,
     endpoint,
-    activityTypes,
     unitSystem,
     allowSharing = false,
     eventsUrl,
   }: {
     activity: LiveActivity;
     endpoint: string;
-    activityTypes: ActivityTypeSettingsOutput[];
     unitSystem: UnitSystem;
     allowSharing?: boolean;
     /** For the owner. Whoever has only the link gets no events. */
@@ -67,26 +63,18 @@
   );
   const connection = $derived(
     activity.status === "paused"
-      ? "Paused"
+      ? "paused"
       : activity.status === "ended"
-        ? "Finished"
+        ? "finished"
         : // Nothing arrives between the sets of a strength workout, however good the connection.
           activity.strength
-          ? "Live"
+          ? "live"
           : ageSeconds === null || ageSeconds > 120
-            ? "Connection lost"
+            ? "connection_lost"
             : ageSeconds > 30
-              ? "Catching up"
-              : "Live",
+              ? "catching_up"
+              : "live",
   );
-
-  function connectionLabel(value: string) {
-    if (value === "Paused") return t("paused");
-    if (value === "Finished") return t("finished");
-    if (value === "Connection lost") return t("connection_lost");
-    if (value === "Catching up") return t("catching_up");
-    return t("live");
-  }
 
   onMount(() => {
     const resolveFinishedActivity = async () => {
@@ -117,7 +105,7 @@
           .filter(({ distance }) => distance <= 5 * 60 * 1000)
           .sort((a, b) => a.distance - b.distance)[0]?.candidate;
         if (matchingActivity)
-          window.location.replace(`/activity/${matchingActivity.id}`);
+          window.location.replace(`/activities/${matchingActivity.id}`);
       } finally {
         resolvingFinishedActivity = false;
       }
@@ -216,27 +204,27 @@
         <p
           class={[
             "inline-flex w-max items-center gap-1.5 rounded-full px-2.5 py-0.5 text-base font-semibold",
-            connection === "Live"
+            connection === "live"
               ? "bg-kumo-danger text-white"
               : "bg-kumo-tint text-kumo-default",
           ]}
         >
-          {#if connection === "Live"}<Radio
+          {#if connection === "live"}<Radio
               size={14}
-            />{:else if connection === "Paused"}<Pause
+            />{:else if connection === "paused"}<Pause
               size={14}
-            />{:else if connection === "Connection lost"}<WifiOff
+            />{:else if connection === "connection_lost"}<WifiOff
               size={14}
             />{:else}<Clock3 size={14} />{/if}
-          {connectionLabel(connection)}
+          {t(connection)}
         </p>
         <h1 class="text-3xl font-semibold text-balance sm:text-4xl">
           {activity.status === "ended"
             ? t("live_activity_finished", {
-                activity: activityTypeLabel(activityTypes, activity.sport),
+                activity: t(activity.sport),
               })
             : t("live_activity_in_progress", {
-                activity: activityTypeLabel(activityTypes, activity.sport),
+                activity: t(activity.sport),
               })}
         </h1>
         {#if !activity.strength}<span class="text-base text-kumo-subtle"
@@ -277,15 +265,7 @@
       <strong class="text-base font-medium"
         >{shareCopied ? t("beacon_link_copied") : t("beacon_link")}</strong
       >
-      <ClipboardText
-        class="w-full"
-        text={shareUrl}
-        tooltip={{
-          text: t("copy_to_clipboard"),
-          copiedText: t("copied_to_clipboard"),
-        }}
-        labels={{ copyAction: t("copy_to_clipboard") }}
-      />
+      <CopyField text={shareUrl} />
     </LayerCard>
   {/if}
   {#if shareError}
@@ -299,7 +279,6 @@
     <LiveStrengthCard
       {activity}
       progress={activity.strength}
-      {activityTypes}
       {unitSystem}
       {now}
       standalone
@@ -333,7 +312,7 @@
     >
       <LiveRouteMap
         coordinates={activity.route}
-        follow={connection === "Live"}
+        follow={connection === "live"}
       />
       {#if activity.route.length === 0}
         <div

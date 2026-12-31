@@ -3,7 +3,6 @@ import { t } from "#lib/i18n.ts";
 export type AchievementEffort = {
   overallRank: number;
   yearRank: number;
-  type: string;
 };
 
 export function achievementRank(effort: AchievementEffort): number {
@@ -16,19 +15,9 @@ export function achievementMedalLabel(rank: number): string {
   );
 }
 
-export function distinctAchievementEfforts<T extends AchievementEffort>(
-  efforts: T[],
-): T[] {
-  const seenRanks = new Set<number>();
-  return [...efforts]
-    .sort((a, b) => achievementRank(a) - achievementRank(b))
-    .filter((effort) => {
-      const rank = achievementRank(effort);
-      if (seenRanks.has(rank)) return false;
-      seenRanks.add(rank);
-      return true;
-    })
-    .slice(0, 3);
+/** Gold first. The server sends at most one effort for each medal. */
+export function byMedal<T extends AchievementEffort>(efforts: T[]): T[] {
+  return efforts.toSorted((a, b) => achievementRank(a) - achievementRank(b));
 }
 
 export function shouldShowAchievementCount(
@@ -37,9 +26,7 @@ export function shouldShowAchievementCount(
 ): boolean {
   if (count <= 1) return false;
 
-  const ranks = new Set(
-    distinctAchievementEfforts(efforts).map(achievementRank),
-  );
+  const ranks = new Set(efforts.map(achievementRank));
   if (count === 2 && ranks.has(2) && ranks.has(3)) return false;
   if (count === 3 && [1, 2, 3].every((rank) => ranks.has(rank))) return false;
   return true;

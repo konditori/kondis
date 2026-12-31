@@ -9,10 +9,10 @@ import {
   parseUnitSystem,
   UNIT_SYSTEM_COOKIE,
 } from "#lib/units.ts";
-import { Role } from "@kondis/sdk/effect";
 import {
   activityControllerListTypes,
   type ActivityTypeSettingsOutput,
+  type AuthUserDtoOutput,
 } from "#lib/api.ts";
 import {
   activityEventsUrl,
@@ -34,24 +34,13 @@ export const load: LayoutServerLoad = async ({
   // The app's pages all get the same answer, so the next page does not wait for it again. +layout.svelte checks the
   // session while the next page loads instead, and loads this again when the account changed.
   depends(ACCOUNT_DEPENDENCY);
-  const url = address && untrack(() => new URL(address));
+  const url = untrack(() => new URL(address));
   /** Reading the address makes the next navigation load this again. */
-  const loadAgain = () => void address?.pathname;
-  let user:
-    | {
-        id: string;
-        email: string;
-        firstName: string;
-        lastName: string;
-        role: Role;
-        avatarUrl: string | null;
-        unitSystem?: string;
-      }
-    | undefined;
+  const loadAgain = () => void address.pathname;
+  let user: AuthUserDtoOutput | undefined;
   // Shared token links are intentionally standalone/public.
-  const publicLiveView = url?.pathname.startsWith("/live/") ?? false;
-  const publicAuthPage =
-    url !== undefined && isPublicPage(url.pathname) && !publicLiveView;
+  const publicLiveView = url.pathname.startsWith("/live/");
+  const publicAuthPage = isPublicPage(url.pathname) && !publicLiveView;
   // There is no account here for the next page to use.
   if (publicAuthPage || publicLiveView) loadAgain();
   const demoMode = platform?.env?.KONDIS_DEMO_MODE === "true";
@@ -62,7 +51,7 @@ export const load: LayoutServerLoad = async ({
   const activityTypesPromise = runRequest(
     activityControllerListTypes(getServerSdkRequestOptions(locals.kondisFetch)),
   ).catch(() => undefined);
-  if (url && !publicAuthPage && !publicLiveView) {
+  if (!publicAuthPage && !publicLiveView) {
     const me = await locals.kondisFetch(apiUrl("api/v1/auth/me"));
     if (!me.ok) {
       const setup = await locals.kondisFetch(apiUrl("api/v1/auth/setup"));
@@ -70,16 +59,16 @@ export const load: LayoutServerLoad = async ({
         throw redirect(303, "/setup");
       throw redirect(303, loginAddress(url));
     }
-    user = (await me.json()) as typeof user;
+    user = (await me.json()) as AuthUserDtoOutput;
   }
   // Activity pages already surface API availability; keep settings usable.
   const activityTypes = (await activityTypesPromise) as
     ActivityTypeSettingsOutput[] | undefined;
   if (!activityTypes) loadAgain();
-  const result = {
+  return {
     locale: locals.locale ?? "en",
     user,
-    authenticated: !url || (!publicAuthPage && !publicLiveView),
+    authenticated: !publicAuthPage && !publicLiveView,
     demo: demoMode || undefined,
     // The account's units win, so every device agrees; the cookie covers pages with no one signed in.
     unitSystem:
@@ -87,12 +76,6 @@ export const load: LayoutServerLoad = async ({
       parseUnitSystem(cookies.get(UNIT_SYSTEM_COOKIE)) ??
       DEFAULT_UNIT_SYSTEM,
     activityTypes: activityTypes ?? [],
-  };
-  if (!url) {
-    return result as typeof result & { eventsUrl: string };
-  }
-  return {
-    ...result,
     eventsUrl: activityEventsUrl(
       url,
       request.headers.get("x-forwarded-proto"),

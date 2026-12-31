@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   achievementRank,
-  distinctAchievementEfforts,
+  byMedal,
   shouldShowAchievementCount,
 } from "./activity-achievements";
 
-const effort = (overallRank: number, yearRank: number, type = "10k") => ({
+const effort = (overallRank: number, yearRank: number) => ({
   overallRank,
   yearRank,
-  type,
 });
 
 describe("activity achievements", () => {
@@ -17,24 +16,9 @@ describe("activity achievements", () => {
     expect(achievementRank(effort(4, 3))).toBe(3);
   });
 
-  it("keeps one representative of each medal rank", () => {
-    expect(
-      distinctAchievementEfforts([
-        effort(1, 1, "power_5s"),
-        effort(1, 2, "10k"),
-        effort(4, 2, "power_15s"),
-        effort(3, 3, "5_miles"),
-      ]).map(achievementRank),
-    ).toEqual([1, 2, 3]);
-  });
-
   it("orders medals gold, silver, then bronze", () => {
     expect(
-      distinctAchievementEfforts([
-        effort(3, 3),
-        effort(1, 1),
-        effort(2, 2),
-      ]).map(achievementRank),
+      byMedal([effort(3, 3), effort(1, 1), effort(4, 2)]).map(achievementRank),
     ).toEqual([1, 2, 3]);
   });
 

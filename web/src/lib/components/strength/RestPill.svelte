@@ -225,7 +225,7 @@
     padding: 0 0.5rem;
     overflow: hidden;
     border-radius: 999px;
-    background: var(--raised, var(--surface));
+    background: var(--raised);
     border: 1px solid var(--border-strong);
     box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.45);
   }

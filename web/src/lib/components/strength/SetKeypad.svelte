@@ -3,7 +3,14 @@
   import { Button } from "kumo-svelte/components/button";
   import { Dialog } from "kumo-svelte/components/dialog";
   import { t } from "#lib/i18n.ts";
-  import { formatKg, loadPlates, type PlateKit } from "#lib/strength.ts";
+  import {
+    formatKg,
+    fromUnit,
+    loadPlates,
+    toUnit,
+    type PlateKit,
+    type WeightUnit,
+  } from "#lib/strength.ts";
   import BarbellDrawing from "./BarbellDrawing.svelte";
 
   let {
@@ -17,23 +24,21 @@
   }: {
     field: "weight" | "reps";
     initial: number | null;
-    unit?: "kg" | "lb";
+    unit?: WeightUnit;
     /** What a weight is loaded with in each unit: the active kilo gym and the active pound gym. */
-    kits?: Record<"kg" | "lb", PlateKit>;
-    ondone: (value: number | null, unit: "kg" | "lb") => void;
-    onplates?: (weightKg: number, unit: "kg" | "lb") => void;
+    kits?: Record<WeightUnit, PlateKit>;
+    ondone: (value: number | null, unit: WeightUnit) => void;
+    onplates?: (weightKg: number, unit: WeightUnit) => void;
     onclose: () => void;
   } = $props();
   let open = $state(true);
   let input = $state("");
-  let unit = $state<"kg" | "lb">("kg");
+  let unit = $state<WeightUnit>("kg");
   let replace = $state(true);
   let weight = $derived(input === "" ? null : Number(input));
   const isWeight = $derived(field === "weight");
   const label = $derived(t(isWeight ? "strength_weight" : "strength_reps"));
-  const kg = $derived(
-    weight === null ? null : unit === "lb" ? weight * 0.45359237 : weight,
-  );
+  const kg = $derived(weight === null ? null : fromUnit(weight, unit));
   const loaded = $derived.by(() => {
     if (!kits) return undefined;
     const { weight: barWeight, plates, collars } = kits[unit];
@@ -45,9 +50,7 @@
     input =
       initial === null
         ? ""
-        : formatKg(
-            isWeight && initialUnit === "lb" ? initial / 0.45359237 : initial,
-          );
+        : formatKg(isWeight ? toUnit(initial, initialUnit) : initial);
   });
 
   function close() {
@@ -71,8 +74,7 @@
   function changeUnit() {
     const previousKg = kg;
     unit = unit === "kg" ? "lb" : "kg";
-    if (previousKg !== null)
-      input = formatKg(unit === "lb" ? previousKg / 0.45359237 : previousKg);
+    if (previousKg !== null) input = formatKg(toUnit(previousKg, unit));
     replace = true;
   }
 
@@ -111,9 +113,7 @@
       >
         {#if kg}<BarbellDrawing
             load={loaded}
-            barKg={kits
-              ? kits[unit].weight * (unit === "lb" ? 0.45359237 : 1)
-              : undefined}
+            barKg={kits ? fromUnit(kits[unit].weight, unit) : undefined}
             {unit}
             colours={kits?.[unit].colours}
             clip={kits ? kits[unit].collars > 0 : undefined}
@@ -193,8 +193,6 @@
     border-radius: 0.6rem;
     font-variant-numeric: tabular-nums;
     font-size: 1.125rem;
-  }
-  .key:not(.bg-signal) {
     background: var(--color-kumo-tint);
   }
   .key:disabled {

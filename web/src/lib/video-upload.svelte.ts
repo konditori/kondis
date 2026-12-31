@@ -1,18 +1,21 @@
 import { capabilitiesControllerGet } from "@kondis/sdk/effect";
 import { API_BASE, getSdkRequestOptions } from "#lib/api.ts";
+import {
+  HttpError,
+  TransientError,
+  pause,
+  putChunk,
+} from "#lib/chunk-upload.ts";
 import { fetchResponse, runRequest } from "#lib/effect.ts";
 import { t } from "#lib/i18n.ts";
 import { formatBytes } from "#lib/takeout/progress.ts";
 import {
-  FirewallBlock,
-  OffsetConflict,
-  TransientError,
   VideoUploadFailed,
   sendVideoChunks,
   type ActivityVideoUpload,
   type VideoChunkTransport,
 } from "#lib/video-upload.ts";
-import { videoCapability, type VideoCapability } from "#lib/video.ts";
+import { NO_VIDEOS, type VideoCapability } from "#lib/video.ts";
 
 /*
 The videos this browser is sending to activities, and following through conversion. They live
@@ -47,12 +50,6 @@ const SHORT_ERROR = /^[^<>{}\n]{1,120}$/;
 const videosPath = (activityId: string) =>
   `${API_BASE}/activities/${encodeURIComponent(activityId)}/videos`;
 
-class HttpError extends Error {
-  constructor(readonly status: number) {
-    super(`HTTP ${status}`);
-  }
-}
-
 async function json<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -69,64 +66,6 @@ async function json<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new TransientError(`HTTP ${response.status}`);
   if (!response.ok) throw new HttpError(response.status);
   return (response.status === 204 ? undefined : await response.json()) as T;
-}
-
-const pause = (ms: number, signal: AbortSignal) =>
-  new Promise<void>((resolve, reject) => {
-    signal.throwIfAborted();
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        reject(signal.reason);
-      },
-      { once: true },
-    );
-  });
-
-/** PUT one chunk with XHR, which reports upload progress where fetch does not. */
-function putChunk(
-  url: string,
-  file: Blob,
-  { start, end }: { start: number; end: number },
-  signal: AbortSignal,
-  onProgress: (sent: number) => void,
-) {
-  return new Promise<ActivityVideoUpload>((resolve, reject) => {
-    signal.throwIfAborted();
-    const request = new XMLHttpRequest();
-    const abort = () => request.abort();
-    signal.addEventListener("abort", abort, { once: true });
-    request.open("PUT", `${url}?offset=${start}`);
-    request.setRequestHeader("content-type", "application/octet-stream");
-    request.responseType = "text";
-    request.upload.onprogress = (event) => onProgress(start + event.loaded);
-    request.onloadend = () => signal.removeEventListener("abort", abort);
-    request.onload = () => {
-      const text = String(request.response ?? "");
-      let body: ActivityVideoUpload | null = null;
-      try {
-        body = JSON.parse(text) as ActivityVideoUpload;
-      } catch {
-        // A proxy or firewall answered with a page of its own.
-      }
-      if (request.status === 200 && body?.upload) resolve(body);
-      else if (request.status === 409) reject(new OffsetConflict());
-      else if (request.status === 403 && text.trimStart().startsWith("<"))
-        reject(new FirewallBlock(request.getResponseHeader("cf-ray")));
-      else if (
-        request.status === 429 ||
-        request.status >= 500 ||
-        request.status === 0
-      )
-        reject(new TransientError(`HTTP ${request.status}`));
-      else reject(new HttpError(request.status));
-    };
-    request.onerror = () => reject(new TransientError("Network error"));
-    request.onabort = () => reject(signal.reason);
-    request.send(file.slice(start, end));
-  });
 }
 
 /** The athlete-facing reason a video failed processing: the server's, when it is short and plain. */
@@ -271,7 +210,14 @@ class VideoUploads {
       const videoUrl = `${videosPath(item.activityId)}/${encodeURIComponent(state.video.id)}`;
       const transport: VideoChunkTransport = {
         send: (range, chunkSignal, onProgress) =>
-          putChunk(`${videoUrl}/upload`, file, range, chunkSignal, onProgress),
+          putChunk<ActivityVideoUpload>(
+            `${videoUrl}/upload`,
+            file,
+            range,
+            chunkSignal,
+            onProgress,
+            ({ upload }) => Boolean(upload),
+          ),
         status: (statusSignal) =>
           json<ActivityVideoUpload>(videoUrl, { signal: statusSignal }),
         pause,
@@ -381,11 +327,14 @@ let capability: Promise<VideoCapability> | undefined;
 
 /** The server's video support, asked once per page load; a failed ask is tried again next time. */
 export function loadVideoCapability(): Promise<VideoCapability> {
-  capability ??= runRequest(
-    capabilitiesControllerGet(getSdkRequestOptions()),
-  ).then(videoCapability, () => {
-    capability = undefined;
-    return videoCapability(null);
-  });
+  capability ??= runRequest(capabilitiesControllerGet(getSdkRequestOptions()))
+    .then(({ uploads }) => ({
+      ...uploads.video,
+      extensions: uploads.videoExtensions,
+    }))
+    .catch(() => {
+      capability = undefined;
+      return NO_VIDEOS;
+    });
   return capability;
 }

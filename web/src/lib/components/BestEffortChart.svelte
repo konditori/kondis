@@ -14,13 +14,13 @@
 </script>
 
 <script lang="ts">
-  import { Medal } from "@lucide/svelte";
   import { untrack } from "svelte";
   import { cubicInOut } from "svelte/easing";
   import { prefersReducedMotion, Tween } from "svelte/motion";
   import { goto } from "$app/navigation";
   import { LayerCard } from "kumo-svelte/components/layer-card";
-  import { dateTimeFormat } from "#lib/format.ts";
+  import MedalChip, { medalColour } from "#lib/components/MedalChip.svelte";
+  import { shortDate } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
   import {
     centredOffset,
@@ -78,8 +78,8 @@
     formatValue: (value: number) => string;
     formatTick?: (value: number) => string;
     /** The history list, whose rows carry data-chart-key. The chart then pins over it and keeps in step.
-        Null until the list is laid out; left out, the chart stands alone with every dot filled. */
-    history?: HTMLElement | null;
+        Null until the list is laid out. */
+    history: HTMLElement | null;
     /** Asks the page to show the history row of `key`, when the chart leads the list past the rows shown. */
     onrowneeded?: (key: string) => void;
     /** The key of the effort to open on, read above the chart and scrolled into the middle of it, instead of
@@ -295,13 +295,6 @@
           ? dot * 1.1
           : dot;
   }
-  function medalColour(rank: number) {
-    return rank === 1
-      ? "var(--medal-gold)"
-      : rank === 2
-        ? "var(--medal-silver)"
-        : "var(--medal-bronze)";
-  }
   function colour(look: ReturnType<typeof dotKind>) {
     return look.kind === "best"
       ? "var(--medal-gold)"
@@ -309,13 +302,6 @@
         ? "var(--text-muted)"
         : medalColour(look.rank);
   }
-
-  const dates = dateTimeFormat({
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-  const shortDate = (value: string) => dates.format(new Date(value));
 
   /* Opening and resizing: the chart keeps its place in efforts, and opens on the latest, or with the effort
      it opens on in the middle until either it or the list is moved. */
@@ -394,7 +380,6 @@
   function follow() {
     const element = scroller;
     if (!element || !root || viewport <= 0) return;
-    if (history === undefined) reached = 0;
     if (!history) return;
     const floor = root.getBoundingClientRect().bottom;
     const place =
@@ -571,11 +556,7 @@
 </script>
 
 {#if count > 1}
-  <div
-    bind:this={root}
-    class={["chart-pin min-w-0", history !== undefined && "pinned"]}
-    data-testid="progress-chart"
-  >
+  <div bind:this={root} class="chart-pin min-w-0" data-testid="progress-chart">
     <LayerCard class="px-3 pt-3 pb-2 sm:px-5 sm:pt-4">
       <div class="flex gap-2">
         <div
@@ -621,16 +602,17 @@
                       class="text-sm text-kumo-subtle tabular-nums"
                       >{shown.detail}</span
                     >{/if}
-                  {#if shown.overallRank <= 3}<span
-                      class="inline-flex items-center gap-1 self-center rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium"
-                      style:color={medalColour(shown.overallRank)}
-                      ><Medal size={13} aria-hidden="true" />
-                      {t("all_time")}</span
+                  {#if shown.overallRank <= 3}<span class="flex self-center"
+                      ><MedalChip
+                        rank={shown.overallRank}
+                        label={t("all_time")}
+                      /></span
                     >{/if}
-                  {#if shown.yearRank <= 3}<span
-                      class="inline-flex items-center gap-1 self-center rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium"
-                      style:color={medalColour(shown.yearRank)}
-                      ><Medal size={13} aria-hidden="true" /> {shownYear}</span
+                  {#if shown.yearRank <= 3}<span class="flex self-center"
+                      ><MedalChip
+                        rank={shown.yearRank}
+                        label={String(shownYear)}
+                      /></span
                     >{/if}
                 </span>
                 <span class="truncate text-sm text-kumo-subtle"
@@ -774,14 +756,14 @@
 <style>
   /* Pinned over the history under it, below the top bar, when the window is tall enough to leave the list
      room. The page shows through around the card, so rows pass under a clean edge. */
-  .chart-pin.pinned {
+  .chart-pin {
     z-index: 10;
     background: var(--page);
     padding-block: 0.5rem 0.75rem;
     margin-block: -0.5rem -0.75rem;
   }
   @media (min-height: 36rem) {
-    .chart-pin.pinned {
+    .chart-pin {
       position: sticky;
       top: 4rem;
     }
@@ -795,7 +777,6 @@
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
     border-radius: 0.25rem;
-    font-family: var(--font-sans);
   }
   .plot:focus-visible {
     outline: 2px solid var(--accent-text);
@@ -809,7 +790,6 @@
     user-select: none;
   }
   svg {
-    display: block;
     opacity: 0;
   }
   svg.ready {

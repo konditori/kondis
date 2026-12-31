@@ -9,9 +9,11 @@
   import { Tabs } from "kumo-svelte/components/tabs";
   import { activityListPreload } from "#lib/activity-list-preload.ts";
   import BestEffortChart from "#lib/components/BestEffortChart.svelte";
+  import MedalChip from "#lib/components/MedalChip.svelte";
   import BarbellDrawing from "#lib/components/strength/BarbellDrawing.svelte";
-  import { dateTimeFormat } from "#lib/format.ts";
+  import { dateTimeFormat, shortDate } from "#lib/format.ts";
   import { t } from "#lib/i18n.ts";
+  import { rankInTime } from "#lib/matched-routes.ts";
   import {
     appWeightUnit,
     formatClock,
@@ -49,15 +51,10 @@
   const setText = (kg: number, reps: number) =>
     t("strength_weight_times_reps", { weight: weight(kg), reps });
 
-  const series = $derived(
-    detail.e1rmSeries.toSorted(
-      (a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt),
-    ),
-  );
   const e1rmByWorkout = $derived(
-    new Map(series.map((point) => [point.workoutId, point])),
+    new Map(detail.e1rmSeries.map((point) => [point.workoutId, point])),
   );
-  const latest = $derived(series.at(-1) ?? null);
+  const latest = $derived(detail.e1rmSeries.at(-1) ?? null);
 
   /* The chart shows either the heaviest weight actually lifted in each session, at any rep count, or the
      estimated max. A bodyweight lift has no estimated max, so it only gets the weight. */
@@ -90,8 +87,8 @@
       .toSorted((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt)),
   );
 
-  /* Rank sessions all time and within their year, so the chart marks the best ones like the running and
-     riding charts do. An earlier session wins a tie. */
+  /* Ranked all time and within their year, so the chart marks the best sessions like the running and
+     riding charts do. */
   function ranked(
     points: {
       workoutId: string;
@@ -100,34 +97,24 @@
       value: number;
     }[],
   ) {
-    const order = points
-      .map((point, index) => ({ point, index }))
-      .toSorted((a, b) => b.point.value - a.point.value || a.index - b.index);
-    const overall = new Map(order.map(({ index }, rank) => [index, rank + 1]));
-    const yearCounts = new Map<number, number>();
-    const yearRank = new Map<number, number>();
-    for (const { point, index } of order) {
-      const year = new Date(point.startedAt).getFullYear();
-      const rank = (yearCounts.get(year) ?? 0) + 1;
-      yearCounts.set(year, rank);
-      yearRank.set(index, rank);
-    }
-    return points.map((point, index) => ({
-      key: point.workoutId,
-      startedAt: point.startedAt,
-      value: point.value,
-      overallRank: overall.get(index)!,
-      yearRank: yearRank.get(index)!,
-      href: workoutHref(point),
-      name: workoutNames.get(point.workoutId) ?? "",
-    }));
+    return rankInTime(points).map(
+      ({ entry: point, overallRank, yearRank }) => ({
+        key: point.workoutId,
+        startedAt: point.startedAt,
+        value: point.value,
+        overallRank: overallRank!,
+        yearRank: yearRank!,
+        href: workoutHref(point),
+        name: workoutNames.get(point.workoutId) ?? "",
+      }),
+    );
   }
 
   const chartPoints = $derived(
     ranked(
       measure === "weight"
         ? weightSeries
-        : series.map((point) => ({
+        : detail.e1rmSeries.map((point) => ({
             workoutId: point.workoutId,
             activityId: point.activityId,
             startedAt: point.startedAt,
@@ -208,14 +195,6 @@
     return lift.activityId
       ? `/activities/${lift.activityId}`
       : `/train/live/${lift.workoutId}`;
-  }
-
-  function longDate(value: string) {
-    return dateTimeFormat({
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }).format(new Date(value));
   }
 
   function sessionDate(value: string) {
@@ -303,7 +282,7 @@
           {/if}
         </span>
         <span class="text-base text-kumo-subtle"
-          >{longDate(detail.heaviest.achievedAt)}</span
+          >{shortDate(detail.heaviest.achievedAt)}</span
         >
         <ChevronRight
           class="absolute top-4 right-4 text-kumo-subtle group-hover:text-kumo-default"
@@ -331,7 +310,7 @@
                 set: setText(detail.bestE1rm.weightKg, detail.bestE1rm.reps),
               })}</span
             >
-            <span>{longDate(detail.bestE1rm.achievedAt)}</span>
+            <span>{shortDate(detail.bestE1rm.achievedAt)}</span>
           </span>
           <ChevronRight
             class="absolute top-4 right-4 text-kumo-subtle group-hover:text-kumo-default"
@@ -360,7 +339,7 @@
                 percent: Math.round((latest.e1rm / detail.bestE1rm.e1rm) * 100),
               })}</span
             >
-            <span>{longDate(latest.startedAt)}</span>
+            <span>{shortDate(latest.startedAt)}</span>
           </span>
           <ChevronRight
             class="absolute top-4 right-4 text-kumo-subtle group-hover:text-kumo-default"
@@ -392,7 +371,7 @@
           >
           <time
             class="text-right text-base text-kumo-subtle"
-            datetime={best.achievedAt}>{longDate(best.achievedAt)}</time
+            datetime={best.achievedAt}>{shortDate(best.achievedAt)}</time
           >
           <ChevronRight
             class="text-kumo-subtle group-hover:text-kumo-default"
@@ -475,10 +454,7 @@
                   >{session.workoutName}</span
                 >
                 {#each session.records as kind (kind)}
-                  <span
-                    class="inline-flex items-center gap-1 rounded-full bg-kumo-tint px-2 py-0.5 text-xs font-medium text-medal-gold"
-                    ><Medal size={13} /> {recordLabels[kind]}</span
-                  >
+                  <MedalChip rank={1} label={recordLabels[kind]} />
                 {/each}
               </span>
               <span

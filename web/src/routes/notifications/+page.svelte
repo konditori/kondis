@@ -1,8 +1,6 @@
 <script lang="ts">
   import { runRequest } from "#lib/effect.ts";
 
-  import type * as Micro from "effect/Micro";
-
   import { Bell } from "@lucide/svelte";
   import { Banner } from "kumo-svelte/components/banner";
   import { Empty } from "kumo-svelte/components/empty";
@@ -14,6 +12,7 @@
     getSdkRequestOptions,
     socialControllerMarkNotificationsRead,
     socialControllerNotifications,
+    type NotificationListDtoOutput,
   } from "#lib/api.ts";
   import { afterHydration, FIRST_ROWS } from "#lib/first-answer.ts";
   import { relativeTime } from "#lib/format.ts";
@@ -23,13 +22,9 @@
   import { subscribeToActivityEvents } from "#lib/realtime.ts";
   import { t } from "#lib/i18n.ts";
 
-  type NotificationList = Micro.Micro.Success<
-    ReturnType<typeof socialControllerNotifications>
-  >;
-
   let { data } = $props();
   /** The list a new document came with. */
-  const first = untrack(() => data.first as NotificationList | null);
+  const first = untrack(() => data.first as NotificationListDtoOutput | null);
 
   let notifications = $state.raw(first?.notifications ?? []);
   let rows = $state(first ? FIRST_ROWS : Infinity);
@@ -52,7 +47,7 @@
   }
 
   /** Only for a list that is on the screen, so never from a load. */
-  async function markRead({ unreadCount }: NotificationList) {
+  async function markRead({ unreadCount }: NotificationListDtoOutput) {
     if (unreadCount === 0) return;
     try {
       await runRequest(

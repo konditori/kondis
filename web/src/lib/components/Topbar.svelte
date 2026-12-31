@@ -11,7 +11,7 @@
     ShieldCheck,
     X,
   } from "@lucide/svelte";
-  import { Role } from "@kondis/sdk";
+  import { Role, type NotificationListDtoOutput } from "@kondis/sdk";
   import { goto } from "$app/navigation";
   import { Button } from "kumo-svelte/components/button";
   import { DropdownMenu } from "kumo-svelte/components/dropdown-menu";
@@ -53,30 +53,14 @@
   let search = $state("");
   let searchOpen = $state(false);
   let searchForm = $state<HTMLFormElement>();
-  let menuOpen = $state(false);
   let logoutForm = $state<HTMLFormElement>();
-  let plusMenuOpen = $state(false);
   let notificationsOpen = $state(false);
   let notificationsLoading = $state(false);
   let notificationsReloadPending = $state(false);
   let notificationCount = $state(0);
-  let notifications = $state<
-    | {
-        id: string;
-        type: "activity_like" | "activity_comment" | "follow_request";
-        createdAt: string;
-        activityId: string | null;
-        activityName: string | null;
-        readAt: string | null;
-        actor: {
-          id: string;
-          firstName: string;
-          lastName: string;
-          avatarUrl: string | null;
-        };
-      }[]
-    | null
-  >(null);
+  let notifications = $state<NotificationListDtoOutput["notifications"] | null>(
+    null,
+  );
   const accountName = $derived.by(() => {
     const name = user ? userDisplayName(user) : "";
     const email = user?.email?.trim();
@@ -141,12 +125,7 @@
         socialControllerNotifications({ limit: 21 }, getSdkRequestOptions()),
       );
       notifications = result.notifications.slice(0, 5);
-      notificationCount =
-        typeof result.unreadCount === "number" &&
-        Number.isFinite(result.unreadCount) &&
-        result.unreadCount > 0
-          ? result.unreadCount
-          : 0;
+      notificationCount = result.unreadCount;
     } catch {
       // Opening the popover, a reconnect or the next event tries again.
     } finally {
@@ -224,29 +203,6 @@
 
 <svelte:window onclick={handleWindowClick} />
 
-{#snippet iconButton(
-  props: Record<string, unknown>,
-  label: string,
-  Icon: typeof Bell,
-  badge?: string,
-)}
-  <Button
-    {...props}
-    variant="ghost"
-    shape="square"
-    class="relative text-kumo-subtle hover:text-kumo-default data-[state=open]:bg-kumo-tint data-[state=open]:text-kumo-default"
-    aria-label={label}
-  >
-    <Icon class="size-[19px]" strokeWidth={1.75} />
-    {#if badge}
-      <span
-        class="absolute -top-0.5 -right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-kumo-brand px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-kumo-canvas"
-        >{badge}</span
-      >
-    {/if}
-  </Button>
-{/snippet}
-
 <header
   class="fixed top-0 right-0 left-0 z-20 flex h-16 items-center gap-2 border-b border-kumo-line bg-kumo-canvas/90 px-4 backdrop-blur-md md:left-60 md:px-8"
 >
@@ -309,12 +265,22 @@
       class="w-[min(22rem,calc(100vw-2rem))] gap-0 p-0"
     >
       {#snippet trigger(props)}
-        {@render iconButton(
-          props,
-          t("open_notifications"),
-          Bell,
-          notificationBadgeLabel(notificationCount) || undefined,
-        )}
+        {@const badge = notificationBadgeLabel(notificationCount)}
+        <Button
+          {...props}
+          variant="ghost"
+          shape="square"
+          class="relative text-kumo-subtle hover:text-kumo-default data-[state=open]:bg-kumo-tint data-[state=open]:text-kumo-default"
+          aria-label={t("open_notifications")}
+        >
+          <Bell class="size-[19px]" strokeWidth={1.75} />
+          {#if badge}
+            <span
+              class="absolute -top-0.5 -right-0.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-kumo-brand px-1 text-[11px] font-semibold leading-none text-white ring-2 ring-kumo-canvas"
+              >{badge}</span
+            >
+          {/if}
+        </Button>
       {/snippet}
       <div
         class="flex items-center justify-between gap-4 border-b border-kumo-hairline px-4 py-3"
@@ -376,7 +342,7 @@
       {/if}
     </Popover>
 
-    <DropdownMenu bind:open={plusMenuOpen}>
+    <DropdownMenu>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
           <button
@@ -396,7 +362,7 @@
       </DropdownMenu.Content>
     </DropdownMenu>
 
-    <DropdownMenu bind:open={menuOpen}>
+    <DropdownMenu>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
           <button

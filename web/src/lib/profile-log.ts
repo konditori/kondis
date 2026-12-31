@@ -1,12 +1,14 @@
-import { AverageMetric } from "#lib/activity-types.ts";
+import { AverageMetric, averageStat } from "#lib/activity-types.ts";
+import {
+  ActivityType_Output,
+  type ActivityTotalsDtoOutput,
+} from "@kondis/sdk/effect";
 import type { ActivityTypeSettingsOutput } from "#lib/api.ts";
 import {
   dateTimeFormat,
   distance,
   duration,
   numberFormat,
-  pace,
-  speed,
 } from "#lib/format.ts";
 import { t } from "#lib/i18n.ts";
 import {
@@ -18,7 +20,7 @@ import {
 import type { Activity } from "#lib/types.ts";
 import type { UnitSystem } from "#lib/units.ts";
 
-export const STRENGTH_SPORT = "weight_training";
+export const STRENGTH_SPORT = ActivityType_Output.WeightTraining;
 
 /** A total lifted, whole units with grouping: "16,840 kg". */
 export function formatVolume(kg: number, unit: WeightUnit): string {
@@ -28,14 +30,7 @@ export function formatVolume(kg: number, unit: WeightUnit): string {
   return `${amount} ${unit}`;
 }
 
-export type MonthTotal = {
-  month: string;
-  sport: string;
-  count: number;
-  distance: number;
-  movingTime: number;
-  volumeKg: number;
-};
+export type MonthTotal = ActivityTotalsDtoOutput["months"][number];
 
 /** An activity's local wall-clock start, as a Date whose UTC fields read as the local time. */
 export function localStart(
@@ -227,20 +222,12 @@ export function logRow(
     activityTypes.find(({ type }) => type === activity.sport)?.averageMetric ??
     AverageMetric.Pace;
   const average =
-    !metrics || averageMetric === AverageMetric.None
-      ? ""
-      : averageMetric === AverageMetric.Speed
-        ? speed(metrics.avgSpeed, unitSystem)
-        : pace(
-            metrics.avgSpeed,
-            unitSystem,
-            averageMetric === AverageMetric.SwimPace,
-          );
+    metrics && averageStat(averageMetric, metrics.avgSpeed, unitSystem);
   return {
     stats: [
       metrics?.distance ? distance(metrics.distance, unitSystem) : "",
       metrics ? duration(metrics.movingTime ?? metrics.elapsedTime) : "",
-      average === "—" ? "" : average,
+      average && average.value !== "—" ? average.value : "",
     ],
     detail: null,
     records: activity.achievementCount ?? 0,

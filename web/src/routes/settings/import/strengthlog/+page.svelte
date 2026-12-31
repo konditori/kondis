@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, Check, Dumbbell, LoaderCircle } from "@lucide/svelte";
+  import { Check, Dumbbell, LoaderCircle } from "@lucide/svelte";
   import {
     Status7 as ImportStatus,
     strengthControllerGetStrengthLogImport,
@@ -115,9 +115,7 @@
   }
 
   const fileSize = (bytes: number) =>
-    bytes < 1024 * 1024
-      ? `${Math.max(1, Math.round(bytes / 1024))} KB`
-      : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    `${Math.max(1, Math.round(bytes / 1024))} KB`;
 </script>
 
 <svelte:head><title>{t("strength_import_title")} · Kondis</title></svelte:head>
@@ -126,14 +124,8 @@
   <PageHeader
     title={t("strength_import_title")}
     description={t("strength_import_hint")}
-  >
-    {#snippet lead()}
-      <a
-        class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
-        href="/settings"><ArrowLeft size={16} /> {t("settings")}</a
-      >
-    {/snippet}
-  </PageHeader>
+    back={{ href: "/settings", label: t("settings") }}
+  />
 
   <div class="grid gap-4">
     <FileDropZone

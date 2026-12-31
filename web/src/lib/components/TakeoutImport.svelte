@@ -4,14 +4,14 @@
   import { Banner } from "kumo-svelte/components/banner";
   import { Button } from "kumo-svelte/components/button";
   import { LayerCard } from "kumo-svelte/components/layer-card";
-  import { Archive, ArrowLeft, Check, FolderInput } from "@lucide/svelte";
+  import { Archive, Check, FolderInput } from "@lucide/svelte";
   import FileDropZone from "#lib/components/FileDropZone.svelte";
   import PageHeader from "#lib/components/PageHeader.svelte";
+  import { duration } from "#lib/format.ts";
   import { preferredLocale, t } from "#lib/i18n.ts";
   import {
     TAKEOUT_STEPS,
     formatBytes,
-    formatClock,
     isFinished,
     overallPercent,
     stepProgress,
@@ -119,14 +119,11 @@
   }
 </script>
 
-<PageHeader title={t(copy.title)} description={t(copy.description)}>
-  {#snippet lead()}
-    <a
-      class="inline-flex w-max items-center gap-1.5 text-base font-medium text-kumo-subtle hover:text-kumo-default"
-      href="/settings"><ArrowLeft size={16} /> {t("settings")}</a
-    >
-  {/snippet}
-</PageHeader>
+<PageHeader
+  title={t(copy.title)}
+  description={t(copy.description)}
+  back={{ href: "/settings", label: t("settings") }}
+/>
 
 <input
   bind:this={input}
@@ -271,7 +268,7 @@
           {@render stat(t("takeout_duplicates"), String(item.duplicates))}
           {@render stat(t("takeout_failed"), String(item.failed))}
         {:else if receiving}
-          {@render stat(t("takeout_elapsed"), formatClock(elapsed))}
+          {@render stat(t("takeout_elapsed"), duration(elapsed))}
           {@render stat(
             t("takeout_sent"),
             bytes(sent),
@@ -283,10 +280,10 @@
           )}
           {@render stat(
             t("takeout_time_left"),
-            timeLeft === null ? "–" : formatClock(timeLeft),
+            timeLeft === null ? "–" : duration(timeLeft),
           )}
         {:else if !finished}
-          {@render stat(t("takeout_elapsed"), formatClock(elapsed))}
+          {@render stat(t("takeout_elapsed"), duration(elapsed))}
           {@render stat(
             t("takeout_step"),
             String(stepIndex + 1),

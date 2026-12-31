@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   RateMeter,
   formatBytes,
-  formatClock,
   importToShow,
   matchesArchive,
-  nextChunk,
   overallPercent,
   stepStates,
   type TakeoutImport,
@@ -82,7 +80,7 @@ describe("takeout progress", () => {
     expect(importToShow([], now)).toBeUndefined();
   });
 
-  it("matches the file again by name and size and finds the next chunk", () => {
+  it("matches the file again by name and size", () => {
     const archive = {
       name: "export.zip",
       size: 40,
@@ -95,16 +93,12 @@ describe("takeout progress", () => {
     expect(matchesArchive({ name: "export.zip", size: 41 }, archive)).toBe(
       false,
     );
-    expect(nextChunk(archive)).toEqual({ start: 32, end: 40 });
-    expect(nextChunk({ ...archive, received: 40 })).toBeNull();
   });
 
-  it("formats sizes and clocks", () => {
+  it("formats sizes", () => {
     expect(formatBytes(54_000_000)).toBe("54 MB");
     expect(formatBytes(1_234_000_000)).toBe("1.2 GB");
     expect(formatBytes(1_234_000_000, "sv")).toBe("1,2 GB");
-    expect(formatClock(65)).toBe("1:05");
-    expect(formatClock(3725)).toBe("1:02:05");
   });
 
   it("smooths the transfer rate", () => {

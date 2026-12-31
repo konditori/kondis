@@ -2,7 +2,7 @@ import { runRequest } from "#lib/effect.ts";
 import { error, redirect } from "@sveltejs/kit";
 import {
   activityControllerListBestEfforts,
-  type BestEffortSportInput,
+  type BestEffortSport,
   type BestEffortType,
 } from "#lib/api.ts";
 import { packHistory } from "#lib/effort-wire.ts";
@@ -22,7 +22,7 @@ export const load: PageServerLoad = async ({ depends, locals, params }) => {
     history = (await runRequest(
       activityControllerListBestEfforts(
         {
-          sport: params.sport as BestEffortSportInput,
+          sport: params.sport as BestEffortSport,
           $type: params.distance as BestEffortType,
         },
         getServerSdkRequestOptions(locals.kondisFetch),

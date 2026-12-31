@@ -15,11 +15,9 @@
   */
   let {
     photos = $bindable(),
-    hadPhotos,
     disabled = false,
   }: {
     photos: ActivityImage[];
-    hadPhotos: boolean;
     disabled?: boolean;
   } = $props();
 
@@ -57,7 +55,7 @@
     {photos.some(isVideo) ? t("photos_and_videos") : t("photos")}
   </legend>
   <p class="text-base text-kumo-subtle">
-    {photos.length === 0 && hadPhotos
+    {photos.length === 0
       ? t("photo_editor_all_removed")
       : t("photo_editor_cover_hint")}
   </p>
@@ -86,9 +84,7 @@
           >
             <img
               class="size-full object-cover"
-              src={isVideo(photo)
-                ? (photo.thumbnail ?? photo.preview)
-                : (photo.thumbnail ?? posterUrl(photo))}
+              src={photo.thumbnail ?? posterUrl(photo)}
               alt={t(isVideo(photo) ? "video_of" : "photo_of", {
                 current: index + 1,
                 total: photos.length,
