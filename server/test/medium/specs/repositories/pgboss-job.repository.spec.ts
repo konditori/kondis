@@ -33,6 +33,8 @@ import { createTestZip } from 'test/utils/zip';
 const MISSING_UUID = 'ba5eba11-0000-4000-a000-000000000000';
 const SAMPLE_GPX = Buffer.from('<gpx/>');
 
+const uploadNamed = (name: string) => ({ originalName: name, storagePath: `temporary/${name}` });
+
 describe(PgBossJobRepository.name, () => {
   let testApp: TestApp;
   let db: KondisDatabase;
@@ -235,6 +237,36 @@ describe(PgBossJobRepository.name, () => {
         refresh.mockRestore();
         await jobs.empty(QueueName.ActivityRanking);
         await jobs.resume(QueueName.ActivityRanking);
+      }
+    });
+  });
+
+  describe('holdsUpOthers', () => {
+    it('tells of a job that waits in the same queue, but not of the parts of an import', async () => {
+      await jobs.pause(QueueName.BackgroundTask);
+      const startWorker = vi.spyOn(jobs as unknown as { startWorker(): Promise<void> }, 'startWorker');
+      startWorker.mockResolvedValue();
+      const asked = (seconds = 0) => jobs.holdsUpOthers(JobName.TakeoutArchiveExtract, seconds);
+
+      try {
+        await jobs.queueAll([
+          { name: JobName.TakeoutArchiveExtract, data: { importId: MISSING_UUID, userId: ownerId, pass: 0 } },
+          { name: JobName.ActivityUpload, data: { ...uploadNamed('imported.fit'), takeoutImportId: MISSING_UUID } },
+        ]);
+        // The worker stays stopped here, so the jobs wait as they do when every slot is taken.
+        await sql`DELETE FROM background_queue_pause`.execute(db);
+        await expect(asked()).resolves.toBe(false);
+
+        await jobs.queue({ name: JobName.ActivityUpload, data: uploadNamed('run.fit') });
+        await expect(asked()).resolves.toBe(true);
+        await expect(asked(60)).resolves.toBe(false);
+
+        await jobs.pause(QueueName.BackgroundTask);
+        await expect(asked()).resolves.toBe(false);
+      } finally {
+        startWorker.mockRestore();
+        await jobs.empty(QueueName.BackgroundTask);
+        await jobs.resume(QueueName.BackgroundTask);
       }
     });
   });
