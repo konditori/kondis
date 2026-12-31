@@ -84,12 +84,14 @@ struct TakeoutImportView: View {
                         .font(KondisFont.bodyMedium)
                         .foregroundStyle(Palette.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
-                    KondisButton(onClick: { choosingFile = true }, enabled: !model.starting) {
+                    Button { choosingFile = true } label: {
                         HStack(spacing: 8) {
                             if model.starting { ProgressView().tint(Palette.onAccent) }
                             Text(tr("takeout_choose_file"))
                         }
                     }
+                    .buttonStyle(.kondis)
+                    .disabled(model.starting)
                     .accessibilityIdentifier("takeout-choose-file")
                     if let limit = model.sizeLimit {
                         Text(tr("takeout_size_limit", formatTakeoutBytes(limit)))
@@ -328,10 +330,12 @@ private struct TakeoutProgressCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 if !model.uploading {
                     if model.canResume {
-                        KondisButton(onClick: onResume) { Text(tr("takeout_resume_upload")) }
+                        Button(tr("takeout_resume_upload"), action: onResume)
+                            .buttonStyle(.kondis)
                             .accessibilityIdentifier("takeout-resume")
                     } else {
-                        KondisButton(onClick: onChooseFile) { Text(tr("takeout_choose_file")) }
+                        Button(tr("takeout_choose_file"), action: onChooseFile)
+                            .buttonStyle(.kondis)
                             .accessibilityIdentifier("takeout-choose-file")
                     }
                 }
@@ -353,19 +357,22 @@ private struct TakeoutProgressCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !item.failures.isEmpty { failureList }
-                KondisButton(onClick: onImportAnother) { Text(tr("takeout_import_another")) }
+                Button(tr("takeout_import_another"), action: onImportAnother)
+                    .buttonStyle(.kondis)
                     .accessibilityIdentifier("takeout-import-another")
             }
         }
     }
 
     private func stopButton(_ label: String) -> some View {
-        KondisOutlinedButton(onClick: onStop, enabled: !model.stopping) {
+        Button(action: onStop) {
             HStack(spacing: 8) {
                 if model.stopping { ProgressView() }
                 Text(label)
             }
         }
+        .buttonStyle(.kondisSecondary)
+        .disabled(model.stopping)
         .accessibilityIdentifier("takeout-stop")
     }
 
@@ -407,41 +414,20 @@ private struct TakeoutStatsRow: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .top, spacing: 22) {
-                ForEach(stats, id: \.label) { TakeoutStatCell(stat: $0) }
+                ForEach(stats, id: \.label) { cell($0) }
             }
             Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 12) {
                 ForEach(Array(stride(from: 0, to: stats.count, by: 2)), id: \.self) { start in
                     GridRow {
-                        ForEach(stats[start ..< min(start + 2, stats.count)], id: \.label) { TakeoutStatCell(stat: $0) }
+                        ForEach(stats[start ..< min(start + 2, stats.count)], id: \.label) { cell($0) }
                     }
                 }
             }
         }
     }
-}
 
-private struct TakeoutStatCell: View {
-    let stat: TakeoutStat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(stat.label)
-                .font(KondisFont.labelMedium)
-                .foregroundStyle(Palette.textMuted)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(stat.value)
-                    .font(KondisFont.custom(22, .semibold, relativeTo: .title2))
-                    .foregroundStyle(Palette.text)
-                if let suffix = stat.suffix {
-                    Text(suffix)
-                        .font(KondisFont.labelLarge)
-                        .foregroundStyle(Palette.textMuted)
-                }
-            }
-            .lineLimit(1)
-        }
-        .fixedSize()
-        .accessibilityElement(children: .combine)
+    private func cell(_ stat: TakeoutStat) -> some View {
+        FigureCell(label: stat.label, number: stat.value, unit: stat.suffix).fixedSize()
     }
 }
 

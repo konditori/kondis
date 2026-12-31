@@ -18,33 +18,19 @@ enum DetailText {
         guard let window = BestEffortText.powerDuration(type) else { return effortLabel(type) }
         return tr(BestEffortText.powerDurationKey(window.unit), window.amount)
     }
-
-    static func medalColor(_ rank: Int) -> Color {
-        switch rank {
-        case 2: Palette.medalSilver
-        case 3: Palette.medalBronze
-        default: Palette.medalGold
-        }
-    }
 }
 
-/// A heading between sections, with an optional eyebrow above it.
+/// A heading between sections.
 struct DetailSectionTitle: View {
-    let eyebrow: String?
     let title: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let eyebrow, !eyebrow.isEmpty {
-                Text(eyebrow).font(KondisFont.labelMedium).foregroundStyle(Palette.accentText)
-            }
-            Text(title).font(KondisFont.headlineSmall).foregroundStyle(Palette.text)
-                .accessibilityAddTraits(.isHeader)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.top, 30)
-        .padding(.bottom, 12)
+        Text(title).font(KondisFont.headlineSmall).foregroundStyle(Palette.text)
+            .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 30)
+            .padding(.bottom, 12)
     }
 }
 
@@ -90,7 +76,7 @@ struct DetailTitleBlock: View {
             if !activity.tags.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(activity.tags, id: \.self) { tag in TagChip(text: tagLabel(tag)) }
+                        ForEach(activity.tags, id: \.self) { tag in TagChip(tagLabel(tag)) }
                     }
                 }
                 .padding(.top, 10)
@@ -239,7 +225,7 @@ struct BestEffortsTable: View {
                 NavigationLink(value: Route.bestEfforts(sport: ActivityDetailRules.bestEffortSport(for: sport), type: effort.type)) {
                     HStack(alignment: .top, spacing: 8) {
                         if let rank {
-                            MedalIcon(tint: DetailText.medalColor(rank)).frame(width: 34, height: 38)
+                            MedalIcon(tint: achievementColor(rank)).frame(width: 34, height: 38)
                         } else if anyMedal {
                             Color.clear.frame(width: 34, height: 38)
                         }
@@ -302,7 +288,7 @@ struct PowerBestEffortsTable: View {
                 Hairline()
                 GridRow {
                     if let rank = excludedFromRankings ? nil : BestEffortText.achievementRank(effort) {
-                        MedalIcon(tint: DetailText.medalColor(rank)).frame(width: 34, height: 38)
+                        MedalIcon(tint: achievementColor(rank)).frame(width: 34, height: 38)
                     } else {
                         Color.clear.frame(width: 34, height: 38)
                     }

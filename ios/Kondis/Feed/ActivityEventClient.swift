@@ -9,17 +9,6 @@ import KondisCore
 /// stream's consumer stops (its task is cancelled).
 /// Every (re)connection first yields `RealtimeActivityEvent.connected`, so a screen can reload what it may have
 /// missed while it was offline.
-///
-/// The activity detail screen watches one activity with:
-///
-///     .task {
-///         for await event in ActivityEventClient.shared.observe(activityId: id) {
-///             // "connected", "activity.updated", "activity.comment.created|updated|deleted": reload the detail
-///             // (and comments). "activity.like.updated" brings the new like count.
-///         }
-///     }
-///
-/// The strength screens use [observeStrength] for "strength-workout.updated" and "live-strength.updated".
 final class ActivityEventClient {
     static let shared = ActivityEventClient()
 
@@ -95,9 +84,6 @@ final class ActivityEventClient {
                 }
                 guard let text, let event = ActivityEventProtocol.parse(text) else { continue }
                 if event.isConnected { backoff.connected() }
-                if event.isConnected, let activityId {
-                    try await socket.send(.string(ActivityEventProtocol.subscribeMessage(activityId: activityId)))
-                }
                 if ActivityEventProtocol.accepts(event, activityId: activityId) { continuation.yield(event) }
             }
         } onCancel: {

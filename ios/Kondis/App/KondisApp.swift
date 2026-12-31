@@ -37,7 +37,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             let waiting = UserDefaults.standard.integer(forKey: "kondis-queue-recordings")
             if waiting > 0 { Task { await RecordingManager.shared.queueForTesting(waiting) } }
         #endif
-        AppLifecycle.didFinishLaunching()
+        // Before the first scene appears: background task handlers and notification categories must be there by then.
+        BackgroundSync.register()
+        StrengthLifecycle.register()
         return true
     }
 }

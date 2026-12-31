@@ -2,52 +2,18 @@ import KondisCore
 import Observation
 import SwiftUI
 
-/// The settings screen's server check, as the Android client's SettingsViewModel. Units and sign-out go
-/// straight to [AppModel], which owns the settings.
+/// The settings screen's connection test. Units and sign-out go straight to [AppModel], which owns the settings.
 @Observable
 final class SettingsModel {
-    var serverUrlDraft: String?
     private(set) var checking = false
     private(set) var message: SettingsMessage?
-
-    func state(_ app: AppModel) -> SettingsUiState {
-        SettingsUiState(
-            serverUrl: app.settings.serverUrl,
-            accessToken: app.settings.accessToken,
-            accountId: app.settings.accountId,
-            serverUrlDraft: serverUrlDraft,
-            checking: checking,
-            message: message
-        )
-    }
-
-    func setServerUrlDraft(_ value: String) {
-        serverUrlDraft = value
-        message = nil
-    }
-
-    /// Saves the address (a different server ends the session on the old one), then checks that it answers.
-    func saveAndTest(app: AppModel) async {
-        guard !checking else { return }
-        let draft = state(app).serverUrlDraft
-        await check(app: app) {
-            try app.store.setServerUrl(draft)
-            app.reload()
-            self.serverUrlDraft = nil
-        }
-    }
 
     /// Checks that the signed-in server answers with this session.
     func testConnection(app: AppModel) async {
         guard !checking else { return }
-        await check(app: app) {}
-    }
-
-    private func check(app: AppModel, before: () throws -> Void) async {
         checking = true
         message = nil
         do {
-            try before()
             // As the Android client's checkConnection: the smallest request that needs the API and the session.
             _ = try await app.api().activities(limit: 1)
             message = .connected
@@ -69,13 +35,12 @@ struct SettingsView: View {
     private let version = AppVersionInfo(infoDictionary: Bundle.main.infoDictionary ?? [:])
 
     var body: some View {
-        let state = model.state(app)
         Form {
             unitsSection
-            if app.isSignedIn { importSection }
+            importSection
             if app.isAdmin { adminSection }
-            serverSection(state)
-            if state.serverActive { accountSection }
+            serverSection
+            accountSection
             aboutSection
         }
         .scrollContentBackground(.hidden)
@@ -119,105 +84,70 @@ struct SettingsView: View {
     }
 
     private func importLink(_ source: TakeoutSource, identifier: String) -> some View {
-        NavigationLink(value: Route.takeoutImport(source)) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(source.title)
-                        .font(KondisFont.titleMedium)
-                        .foregroundStyle(Palette.text)
-                    Text(source.summary)
-                        .font(KondisFont.bodySmall)
-                        .foregroundStyle(Palette.textMuted)
-                }
-            } icon: {
-                Image(systemName: "archivebox")
-                    .foregroundStyle(Palette.accentText)
-            }
-        }
-        .accessibilityIdentifier(identifier)
-        .listRowBackground(Palette.surface)
+        link(to: .takeoutImport(source), title: source.title, summary: source.summary, symbol: "archivebox")
+            .accessibilityIdentifier(identifier)
     }
 
     private var adminSection: some View {
         Section {
-            NavigationLink(value: Route.jobQueues) {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(tr("job_queues"))
-                            .font(KondisFont.titleMedium)
-                            .foregroundStyle(Palette.text)
-                        Text(tr("job_queues_description"))
-                            .font(KondisFont.bodySmall)
-                            .foregroundStyle(Palette.textMuted)
-                    }
-                } icon: {
-                    Image(systemName: "list.bullet.rectangle")
-                        .foregroundStyle(Palette.accentText)
-                }
-            }
+            link(
+                to: .jobQueues,
+                title: tr("job_queues"),
+                summary: tr("job_queues_description"),
+                symbol: "list.bullet.rectangle"
+            )
             .accessibilityIdentifier("settings-job-queues")
-            .listRowBackground(Palette.surface)
         } header: {
             Text(tr("administration"))
         }
     }
 
-    private func serverSection(_ state: SettingsUiState) -> some View {
-        Section {
-            if state.serverActive {
-                // The address is fixed while signed in: a different server would end this session.
-                Text(verbatim: state.serverUrl)
-                    .font(KondisFont.bodyLarge)
-                    .foregroundStyle(Palette.textMuted)
-                    .textSelection(.enabled)
-                    .listRowBackground(Palette.surface)
-                Button {
-                    Task { await model.testConnection(app: app) }
-                } label: {
-                    checkLabel(state, idle: tr("test_connection"))
+    private func link(to route: Route, title: String, summary: String, symbol: String) -> some View {
+        NavigationLink(value: route) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(KondisFont.titleMedium)
+                        .foregroundStyle(Palette.text)
+                    Text(summary)
+                        .font(KondisFont.bodySmall)
+                        .foregroundStyle(Palette.textMuted)
                 }
-                .disabled(state.checking)
-                .accessibilityIdentifier("settings-test-connection")
-                .listRowBackground(Palette.surface)
-            } else {
-                TextField(tr("server_url"), text: Binding(
-                    get: { model.state(app).serverUrlDraft },
-                    set: { model.setServerUrlDraft($0) }
-                ))
-                .textContentType(.URL)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-                .onSubmit { Task { await model.saveAndTest(app: app) } }
-                .accessibilityIdentifier("settings-server-url")
-                .listRowBackground(Palette.surface)
-                Button {
-                    Task { await model.saveAndTest(app: app) }
-                } label: {
-                    checkLabel(state, idle: tr("save_and_test_connection"))
-                }
-                .disabled(state.checking)
-                .accessibilityIdentifier("settings-save-server")
-                .listRowBackground(Palette.surface)
+            } icon: {
+                Image(systemName: symbol)
+                    .foregroundStyle(Palette.accentText)
             }
-            if let message = state.message {
+        }
+        .listRowBackground(Palette.surface)
+    }
+
+    private var serverSection: some View {
+        Section {
+            // The address is fixed while signed in: a different server would end this session.
+            Text(verbatim: app.settings.serverUrl)
+                .font(KondisFont.bodyLarge)
+                .foregroundStyle(Palette.textMuted)
+                .textSelection(.enabled)
+                .listRowBackground(Palette.surface)
+            Button {
+                Task { await model.testConnection(app: app) }
+            } label: {
+                HStack(spacing: 10) {
+                    if model.checking { ProgressView() }
+                    Text(model.checking ? tr("checking") : tr("test_connection"))
+                }
+                .foregroundStyle(Palette.accentText)
+            }
+            .disabled(model.checking)
+            .accessibilityIdentifier("settings-test-connection")
+            .listRowBackground(Palette.surface)
+            if let message = model.message {
                 messageRow(message)
                     .listRowBackground(Palette.surface)
             }
         } header: {
             Text(tr("server_url"))
-        } footer: {
-            if !state.serverActive { Text(tr("server_url_settings_example")) }
         }
-    }
-
-    private func checkLabel(_ state: SettingsUiState, idle: String) -> some View {
-        HStack(spacing: 10) {
-            if state.checking { ProgressView() }
-            Text(state.checking ? tr("checking") : idle)
-        }
-        .foregroundStyle(Palette.accentText)
     }
 
     @ViewBuilder

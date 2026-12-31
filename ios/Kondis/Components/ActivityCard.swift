@@ -3,11 +3,10 @@ import SwiftUI
 
 /// An activity in a list: who, what and when, its key figures, the lifts of a strength workout, the route map
 /// and photos, its best achievement, and likes and comments. Tapping it opens the activity; the heart likes it
-/// (through [ActivityRepository], which updates the cached feed) unless [onLike] takes over.
+/// (through [ActivityRepository], which updates the cached feed).
 struct ActivityCard: View {
     let activity: Activity
     let units: UnitSystem
-    var onLike: (() -> Void)?
 
     @Environment(Navigator.self) private var navigator
     @Environment(\.inFeedColumn) private var inFeedColumn
@@ -15,12 +14,6 @@ struct ActivityCard: View {
     @State private var like: (liked: Bool, count: Int)?
     @State private var liking = false
     @State private var likeError: ActionError?
-
-    init(activity: Activity, units: UnitSystem, onLike: (() -> Void)? = nil) {
-        self.activity = activity
-        self.units = units
-        self.onLike = onLike
-    }
 
     private var hasVisuals: Bool { !cardVisuals(activity).isEmpty }
 
@@ -53,7 +46,7 @@ struct ActivityCard: View {
                     }
                     Hairline().padding(.top, 16)
                     StatStrip(
-                        stats: activityCardStats(activity, units: units).map { StatItem(tr($0.labelKey), $0.value) },
+                        stats: activityCardStats(activity, units: units).map { StatItem(label: tr($0.labelKey), value: $0.value) },
                         valueSize: 22,
                         horizontalPadding: 14
                     )
@@ -229,10 +222,6 @@ struct ActivityCard: View {
     }
 
     private func toggleLike() {
-        if let onLike {
-            onLike()
-            return
-        }
         guard !liking else { return }
         let liked = !viewerLiked
         let before = like
@@ -261,11 +250,6 @@ struct ActivityCardVisuals: View {
 
     private static let photoLimit = 3
 
-    init(activity: Activity, onOpen: @escaping () -> Void = {}) {
-        self.activity = activity
-        self.onOpen = onOpen
-    }
-
     var body: some View {
         let visuals = cardVisuals(activity)
         if !visuals.isEmpty {
@@ -284,7 +268,7 @@ struct ActivityCardVisuals: View {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, image in
                             Palette.surfaceMuted
                                 .overlay {
-                                    ActivityImageSlide(image: image, roundedCorners: false, showsCaption: shown.count == 1)
+                                    ActivityImageSlide(image: image, showsCaption: shown.count == 1)
                                 }
                                 .overlay {
                                     if more > 0, index == shown.count - 1 {

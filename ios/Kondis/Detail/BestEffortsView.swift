@@ -6,11 +6,9 @@ final class BestEffortsModel {
     private(set) var page: BestEffortPage?
     private(set) var loading = true
     private(set) var error: ActionError?
-    private let app: AppModel
+    private let app = AppModel.shared
     /// Bumped by every load, so an older one that finishes late cannot overwrite a newer one.
     private var generation = 0
-
-    init(app: AppModel = .shared) { self.app = app }
 
     func load(sport: String, type: String) async {
         generation += 1
@@ -197,7 +195,7 @@ struct BestEffortsView: View {
         units: UnitSystem
     ) -> PodiumEntry {
         let rank = effort.overallRank
-        let title = BestEffortText.rankTitle(rank: rank, valueKind: history.valueKind, label: label, ordinal: rankOrdinal(rank))
+        let title = BestEffortText.rankTitle(rank: rank, valueKind: history.valueKind, label: label, ordinal: strengthOrdinal(rank))
         return PodiumEntry(
             rank: rank,
             title: AppTranslations.shared.string(title.key, title.arguments),
@@ -657,9 +655,6 @@ struct RowChevron: View {
     }
 }
 
-/// "1st", "2nd", "3rd" in English, "1:a", "2:a", "3:e" in Swedish, as on the web.
-func rankOrdinal(_ rank: Int) -> String { strengthOrdinal(rank) }
-
 /// One of the best three on a record card.
 struct PodiumEntry: Hashable {
     let rank: Int
@@ -894,7 +889,7 @@ private struct YearMedal: View {
         .padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: 4).fill(Palette.surfaceMuted))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tr("ranked_best_of_year", rankOrdinal(rank), String(year)))
+        .accessibilityLabel(tr("ranked_best_of_year", strengthOrdinal(rank), String(year)))
     }
 }
 
@@ -906,13 +901,11 @@ private struct TrendChart: View {
 
     var body: some View {
         let kind = page.history.valueKind
-        let units = units
         KondisPanel {
             ProgressChart(
                 points: page.points,
                 formatValue: { BestEffortText.value($0, valueKind: kind, units: units) },
                 formatTick: { BestEffortText.value($0, valueKind: kind, units: units) },
-                formatDate: { formatDate($0, template: "yMMMd") },
                 higherIsBetter: page.history.higherIsBetter,
                 durations: kind == "duration",
                 link: link

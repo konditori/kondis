@@ -129,7 +129,7 @@ public func applyStrengthOp(_ workout: StrengthWorkout, _ op: [String: JSONValue
             } else if let pausedAt = workout.pausedAt {
                 var seconds = 0
                 if let from = KondisDate.parse(pausedAt), let to = KondisDate.parse(at) {
-                    seconds = max(strengthWholeSeconds(to.timeIntervalSince(from)), 0)
+                    seconds = max(Int(wholeSeconds(from: from, to: to)), 0)
                 }
                 result.pausedAt = nil
                 result.pausedSeconds = workout.pausedSeconds + seconds

@@ -11,12 +11,6 @@ public struct RestoredRecording: Hashable, Sendable {
     public var state: RecordingState
     public var activeSince: Date?
     public var elapsedBeforeActive: Int64
-
-    public init(state: RecordingState, activeSince: Date?, elapsedBeforeActive: Int64) {
-        self.state = state
-        self.activeSince = activeSince
-        self.elapsedBeforeActive = elapsedBeforeActive
-    }
 }
 
 /// The checkpoint file's shape: timestamps as ISO 8601 strings, the mode by name. The points are in a file of

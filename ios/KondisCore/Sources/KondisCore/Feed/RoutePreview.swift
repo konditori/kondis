@@ -4,11 +4,6 @@ import Foundation
 public struct RoutePreviewPoint: Hashable, Sendable {
     public var longitude: Double
     public var latitude: Double
-
-    public init(longitude: Double, latitude: Double) {
-        self.longitude = longitude
-        self.latitude = latitude
-    }
 }
 
 /// The geometry a static route map draws: the track's usable points, thinned to what a card can show, and the
@@ -20,24 +15,16 @@ public struct RoutePreviewGeometry: Hashable, Sendable {
     public static let maxPoints = 600
 
     public var route: [RoutePreviewPoint]
-    public var currentLocation: RoutePreviewPoint?
 
-    public init(track: Track, currentLocation: [Double]? = nil, maxPoints: Int = Self.maxPoints) {
-        route = downsampleRoutePoints(track.coordinates.compactMap(Self.point), maxPoints: maxPoints)
-        self.currentLocation = currentLocation.flatMap(Self.point)
+    public init(track: Track, maxPoints: Int = Self.maxPoints) {
+        route = ElevationChartData.downsample(track.coordinates.compactMap(Self.point), limit: maxPoints)
     }
 
-    /// Every point the map must show.
-    public var framedPoints: [RoutePreviewPoint] { route + (currentLocation.map { [$0] } ?? []) }
-
-    public var isEmpty: Bool { framedPoints.isEmpty }
-
-    /// The smallest box around [framedPoints], or nil when there are none.
+    /// The smallest box around the route, or nil when it has no points.
     public var bounds: (minLongitude: Double, minLatitude: Double, maxLongitude: Double, maxLatitude: Double)? {
-        let points = framedPoints
-        guard let first = points.first else { return nil }
+        guard let first = route.first else { return nil }
         var box = (first.longitude, first.latitude, first.longitude, first.latitude)
-        for point in points.dropFirst() {
+        for point in route.dropFirst() {
             box.0 = min(box.0, point.longitude)
             box.1 = min(box.1, point.latitude)
             box.2 = max(box.2, point.longitude)
@@ -53,10 +40,6 @@ public struct RoutePreviewGeometry: Hashable, Sendable {
             hasher.combine(point.longitude)
             hasher.combine(point.latitude)
         }
-        if let currentLocation {
-            hasher.combine(currentLocation.longitude)
-            hasher.combine(currentLocation.latitude)
-        }
         return "\(route.count)-\(hasher.value)"
     }
 
@@ -68,13 +51,6 @@ public struct RoutePreviewGeometry: Hashable, Sendable {
             latitude: min(max(coordinate[1], -maxLatitude), maxLatitude)
         )
     }
-}
-
-/// Keeps [maxPoints] evenly spaced points of [points], first and last included.
-public func downsampleRoutePoints<T>(_ points: [T], maxPoints: Int) -> [T] {
-    guard points.count > maxPoints, maxPoints > 1 else { return points }
-    let step = Double(points.count - 1) / Double(maxPoints - 1)
-    return (0 ..< maxPoints).map { points[min(points.count - 1, Int((Double($0) * step).rounded(.down)))] }
 }
 
 /// FNV-1a over the bits of doubles: stable across launches, unlike Hasher.

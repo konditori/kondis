@@ -109,7 +109,7 @@ public actor LiveTracker {
         guard let current = session else { return nil }
         let client = try await api()
         let response = try await client.createLiveActivityShare(id: current.id)
-        return Self.shareURL(serverRoot: client.root, token: response.token)
+        return URL(string: "\(client.root)/live/\(response.token.pathSegment)")
     }
 
     public func discard() async throws {
@@ -119,13 +119,6 @@ public actor LiveTracker {
         guard let current = session else { return }
         try await api().discardLiveActivity(id: current.id)
         session = nil
-    }
-
-    public static func shareURL(serverRoot: String, token: String) -> URL? {
-        var root = serverRoot
-        if let api = root.range(of: "/api/v1") { root = String(root[..<api.lowerBound]) }
-        while root.hasSuffix("/") { root.removeLast() }
-        return URL(string: "\(root)/live/\(token.pathSegment)")
     }
 
     private func create() async throws {

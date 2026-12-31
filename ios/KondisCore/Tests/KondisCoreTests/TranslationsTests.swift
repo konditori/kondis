@@ -36,7 +36,7 @@ struct TranslationsTests {
         #expect(translations.string("missing") == "missing")
     }
 
-    /// Every catalog in the repository loads.
+    /// Every catalog in the repository loads; `mise run //:i18n:check` compares their keys and placeholders.
     @Test func repositoryCatalogsLoad() {
         let english = Translations(directory: catalogs, preferredLanguages: ["en"])
         #expect(english.string("common_cancel") == "Cancel")

@@ -43,11 +43,6 @@ public struct LiveActivityCreateRequest: Codable, Sendable {
     public var clientSessionId: String
     public var sport: String
     public var startedAt: String
-    public init(clientSessionId: String, sport: String, startedAt: String) {
-        self.clientSessionId = clientSessionId
-        self.sport = sport
-        self.startedAt = startedAt
-    }
 }
 
 public struct LivePointRequest: Codable, Hashable, Sendable {
@@ -57,43 +52,18 @@ public struct LivePointRequest: Codable, Hashable, Sendable {
     public var longitude: Double
     public var altitude: Double?
     public var accuracyMeters: Float
-    public init(
-        sequence: Int,
-        recordedAt: String,
-        latitude: Double,
-        longitude: Double,
-        altitude: Double?,
-        accuracyMeters: Float
-    ) {
-        self.sequence = sequence
-        self.recordedAt = recordedAt
-        self.latitude = latitude
-        self.longitude = longitude
-        self.altitude = altitude
-        self.accuracyMeters = accuracyMeters
-    }
 }
 
 public struct LiveActivityPointsRequest: Codable, Sendable {
     public var points: [LivePointRequest]
     public var elapsedSeconds: Int64
     public var distanceMeters: Double
-    public init(points: [LivePointRequest], elapsedSeconds: Int64, distanceMeters: Double) {
-        self.points = points
-        self.elapsedSeconds = elapsedSeconds
-        self.distanceMeters = distanceMeters
-    }
 }
 
 public struct LiveActivityStateRequest: Codable, Sendable {
     public var status: String
     public var elapsedSeconds: Int64
     public var distanceMeters: Double
-    public init(status: String, elapsedSeconds: Int64, distanceMeters: Double) {
-        self.status = status
-        self.elapsedSeconds = elapsedSeconds
-        self.distanceMeters = distanceMeters
-    }
 }
 
 public struct LiveActivityResponse: Codable, Sendable {
@@ -103,12 +73,10 @@ public struct LiveActivityResponse: Codable, Sendable {
 
 public struct LiveActivityShareResponse: Codable, Sendable {
     public var token: String
-    public var expiresAt: String?
 }
 
 public struct CommentCreateRequest: Codable, Sendable {
     public var body: String
-    public init(body: String) { self.body = body }
 }
 
 public struct ActivityEventsTicketResponse: Codable, Sendable {
@@ -118,10 +86,7 @@ public struct ActivityEventsTicketResponse: Codable, Sendable {
 public struct JobCountsResponse: Codable, Hashable, Sendable {
     public var active: Int
     public var queued: Int
-    public var deferred: Int
-    public var ready: Int
     public var failed: Int
-    public var total: Int
 }
 
 public struct QueueStateResponse: Codable, Hashable, Sendable {
@@ -149,9 +114,7 @@ public struct JobHistoryEntryResponse: Codable, Hashable, Identifiable, Sendable
     public var status: String
     public var createdAt: String
     public var startedAt: String?
-    public var finishedAt: String?
     public var durationMs: Int64?
-    public var attempt: Int
     public var error: String?
 }
 
@@ -161,7 +124,6 @@ public struct JobHistoryResponse: Codable, Hashable, Sendable {
 
 public struct QueueCommandRequest: Codable, Sendable {
     public var command: String
-    public init(command: String) { self.command = command }
 }
 
 extension KondisAPI {

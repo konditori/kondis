@@ -73,20 +73,20 @@ struct ActivityEditorSheet: View {
                         .accessibilityIdentifier("activity-edit-exclude")
                 }
                 Section {
-                    ForEach(ActivityDetailRules.editableTags) { entry in
+                    ForEach(ActivityDetailRules.editableTags, id: \.self) { tag in
                         Button {
-                            tags = ActivityDetailRules.toggled(tags, entry.tag)
+                            tags = ActivityDetailRules.toggled(tags, tag)
                         } label: {
                             HStack {
-                                Text(tr(entry.key)).foregroundStyle(Palette.text)
+                                Text(tr(tag)).foregroundStyle(Palette.text)
                                 Spacer()
-                                if tags.contains(entry.tag) {
+                                if tags.contains(tag) {
                                     Image(systemName: "checkmark").foregroundStyle(Palette.accentText)
                                 }
                             }
                         }
-                        .accessibilityAddTraits(tags.contains(entry.tag) ? .isSelected : [])
-                        .accessibilityIdentifier("activity-edit-tag-\(entry.tag)")
+                        .accessibilityAddTraits(tags.contains(tag) ? .isSelected : [])
+                        .accessibilityIdentifier("activity-edit-tag-\(tag)")
                     }
                 } header: {
                     Text(tr("tags"))

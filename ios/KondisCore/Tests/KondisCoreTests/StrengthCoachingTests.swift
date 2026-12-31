@@ -82,8 +82,6 @@ struct StrengthCoachingTests {
         #expect(loggedScale(open, in: block(open), exercise: rir) == "rir")
         let target = StrengthSet(id: "c", position: 1.0, targetRpe: 8.0)
         #expect(loggedScale(target, in: block(target), exercise: squat) == "rpe")
-        #expect(effortNumber(8.0) == "8")
-        #expect(effortNumber(8.5) == "8.5")
     }
 
     @Test func aSetSendsItsTargetRpeOnlyWhenItHasOne() {

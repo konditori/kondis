@@ -9,11 +9,6 @@ struct MedalIcon: View {
     let tint: Color
     var contentDescription: String?
 
-    init(tint: Color, contentDescription: String? = nil) {
-        self.tint = tint
-        self.contentDescription = contentDescription
-    }
-
     var body: some View {
         let tint = tint
         Canvas { context, size in

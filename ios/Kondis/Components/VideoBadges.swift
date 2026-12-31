@@ -9,11 +9,6 @@ struct VideoDurationPill: View {
     /// Smaller type and padding for thumbnails under about 100 points.
     var compact = false
 
-    init(durationMs: Int64?, compact: Bool = false) {
-        self.durationMs = durationMs
-        self.compact = compact
-    }
-
     var body: some View {
         HStack(spacing: compact ? 3 : 4) {
             Image(systemName: "play.fill")

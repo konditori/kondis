@@ -13,13 +13,9 @@ public struct ActionError: Hashable, Sendable {
         self.reason = reason
         self.arguments = arguments
     }
-
-    public init(_ key: String, _ error: Error) {
-        self.init(key: key, reason: errorReason(error))
-    }
 }
 
 extension Error {
     /// The [ActionError] for a failure of the action that [key] describes.
-    public func toActionError(_ key: String) -> ActionError { ActionError(key, self) }
+    public func toActionError(_ key: String) -> ActionError { ActionError(key: key, reason: errorReason(self)) }
 }

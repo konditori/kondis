@@ -78,13 +78,7 @@ struct StrengthUIGlyphTests {
             == .column(share: 1))
     }
 
-    @Test func plateShapesAndBlackPlates() {
-        #expect(SetGlyphGeometry.plateShape(20) == (450, 68))
-        #expect(SetGlyphGeometry.plateShape(10) == (450, 54))
-        #expect(SetGlyphGeometry.plateShape(5) == (280, 44))
-        #expect(SetGlyphGeometry.plateShape(2.5) == (225, 34))
-        #expect(SetGlyphGeometry.plateShape(1.25) == (180, 29))
-        #expect(SetGlyphGeometry.plateShape(0.5) == (150, 24))
+    @Test func blackPlates() {
         #expect(SetGlyphGeometry.isBlackPlate(2.5))
         #expect(!SetGlyphGeometry.isBlackPlate(5))
     }
@@ -129,6 +123,12 @@ struct StrengthUIPlateStackTests {
         #expect(stack.parts[4].x == 214)
         #expect(stack.parts[5].x == 271)
         #expect(stack.total == 140 + 320)
+    }
+
+    @Test func plateSizes() {
+        let plates = [20, 10, 5, 2.5, 1.25, 0.5]
+        #expect(plates.map(PlateStackGeometry.plateWidth) == [68, 54, 44, 34, 29, 24])
+        #expect(plates.map(PlateStackGeometry.plateDiameter) == [450, 450, 280, 225, 180, 150])
     }
 
     @Test func aFullBarRunsPastTheSleeve() {

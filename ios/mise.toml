@@ -4,9 +4,6 @@ swiftlint = "0.65.1"
 swiftformat = "0.64.8"
 xcbeautify = "3.2.1"
 
-[env]
-KONDIS_SCHEME = "Kondis"
-
 [tasks.generate]
 description = "Generate Kondis.xcodeproj from project.yml"
 dir = "{{ config_root }}"
@@ -48,7 +45,7 @@ if [[ -n "${KONDIS_PR:-}" ]]; then
 	EXTRA=("KONDIS_BUNDLE_SUFFIX=.pr$KONDIS_PR" "KONDIS_DISPLAY_NAME=Kondis PR $KONDIS_PR")
 fi
 xcodebuild build-for-testing \
-	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
+	-project Kondis.xcodeproj -scheme Kondis \
 	-destination "generic/platform=iOS Simulator" \
 	-derivedDataPath build/DerivedData \
 	CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
@@ -67,7 +64,7 @@ mkdir -p build
 rm -rf build/Tests.xcresult
 SIMULATOR=$(scripts/simulator.sh)
 xcodebuild test \
-	-project Kondis.xcodeproj -scheme "$KONDIS_SCHEME" \
+	-project Kondis.xcodeproj -scheme Kondis \
 	-destination "id=$SIMULATOR" \
 	-derivedDataPath build/DerivedData \
 	-resultBundlePath build/Tests.xcresult \

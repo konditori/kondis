@@ -2,7 +2,6 @@
 # The project file itself is not checked in.
 name: Kondis
 options:
-  bundleIdPrefix: org.kondis
   deploymentTarget:
     iOS: "17.0"
   developmentLanguage: en
@@ -32,8 +31,6 @@ targets:
     platform: iOS
     sources:
       - path: Kondis
-        excludes:
-          - "**/*.md"
       # The shared translation catalog, bundled as is (see Translations in KondisCore).
       - path: ../i18n
         type: folder
@@ -67,13 +64,11 @@ targets:
           - FamiljenGrotesk-Medium.ttf
           - FamiljenGrotesk-SemiBold.ttf
           - FamiljenGrotesk-Bold.ttf
-        UIBackgroundModes: [location, processing, fetch]
+        UIBackgroundModes: [location, processing]
         BGTaskSchedulerPermittedIdentifiers:
           - org.kondis.app.sync
         NSLocationWhenInUseUsageDescription: Kondis records your route while you track an activity, and where you do a strength workout.
         NSLocationAlwaysAndWhenInUseUsageDescription: Kondis keeps recording your route while the screen is off during an activity.
-        NSPhotoLibraryAddUsageDescription: Kondis saves activity photos you choose to keep.
-        NSCameraUsageDescription: Kondis takes photos to add to your activities.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.kondis.app$(KONDIS_BUNDLE_SUFFIX)

@@ -103,11 +103,7 @@ struct StrengthEditsTests {
     }
 
     @Test func aLocationEditSendsTheCoordinatesAsTheAPIWantsThem() throws {
-        let op = locationEdit(GeoPoint(latitude: 57.7089, longitude: 11.9746))
-        #expect(op["type"] == "workout.update")
-        #expect(op["location"] == ["latitude": 57.7089, "longitude": 11.9746])
         // Only the location: the other fields of a workout update are left out, so they keep their values.
-        #expect(Set(op.keys) == ["type", "location"])
         let exact = locationEdit(GeoPoint(latitude: 57.5, longitude: 12.25))
         let json = try String(decoding: KondisJSON.encoder().encode(exact), as: UTF8.self)
         #expect(json == #"{"location":{"latitude":57.5,"longitude":12.25},"type":"workout.update"}"#)

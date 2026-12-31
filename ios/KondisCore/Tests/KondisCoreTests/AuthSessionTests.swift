@@ -28,6 +28,17 @@ private func storage(_ state: ExternalAuthState) throws -> MemoryAuthStorage {
     MemoryAuthStorage(String(decoding: try JSONEncoder().encode(state), as: UTF8.self))
 }
 
+/// A session whose access token expires [seconds] after [start].
+private func signedIn(_ accessToken: String = "old", expiresIn seconds: TimeInterval, refreshToken: String? = "rt") -> ExternalAuthState {
+    ExternalAuthState(
+        capability: testCapability,
+        clientId: "c1",
+        accessToken: accessToken,
+        accessTokenExpiresAt: start.addingTimeInterval(seconds),
+        refreshToken: refreshToken
+    )
+}
+
 struct AuthSessionTests {
     @Test func signInRegistersAuthorizesAndStoresTheSession() async throws {
         let transport = RoutedTransport([
@@ -83,13 +94,7 @@ struct AuthSessionTests {
     }
 
     @Test func refreshesBeforeExpiryAndKeepsTheRefreshToken() async throws {
-        let state = ExternalAuthState(
-            capability: testCapability,
-            clientId: "c1",
-            accessToken: "old",
-            accessTokenExpiresAt: start.addingTimeInterval(30),
-            refreshToken: "rt"
-        )
+        let state = signedIn(expiresIn: 30)
         let slot = try storage(state)
         let transport = RoutedTransport(["/token": .init(status: 200, body: #"{"access_token":"new","expires_in":600}"#)])
         let session = ExternalAuthSession(storage: slot, transport: transport, now: { start })
@@ -104,13 +109,7 @@ struct AuthSessionTests {
     }
 
     @Test func aTokenWellBeforeExpiryIsUsedAsIs() async throws {
-        let state = ExternalAuthState(
-            capability: testCapability,
-            clientId: "c1",
-            accessToken: "at",
-            accessTokenExpiresAt: start.addingTimeInterval(120),
-            refreshToken: "rt"
-        )
+        let state = signedIn("at", expiresIn: 120)
         let transport = RoutedTransport()
         let session = ExternalAuthSession(storage: try storage(state), transport: transport, now: { start })
         #expect(await session.freshAccessToken() == .token("at"))
@@ -118,13 +117,7 @@ struct AuthSessionTests {
     }
 
     @Test func concurrentCallersShareOneRefresh() async throws {
-        let state = ExternalAuthState(
-            capability: testCapability,
-            clientId: "c1",
-            accessToken: "old",
-            accessTokenExpiresAt: start,
-            refreshToken: "rt"
-        )
+        let state = signedIn(expiresIn: 0)
         let transport = RoutedTransport(["/token": .init(status: 200, body: #"{"access_token":"new","expires_in":600}"#)])
         transport.delay = .milliseconds(100)
         let session = ExternalAuthSession(storage: try storage(state), transport: transport, now: { start })
@@ -140,13 +133,7 @@ struct AuthSessionTests {
     }
 
     @Test func aRefusedRefreshRequiresSigningInAgain() async throws {
-        let state = ExternalAuthState(
-            capability: testCapability,
-            clientId: "c1",
-            accessToken: "old",
-            accessTokenExpiresAt: start.addingTimeInterval(-10),
-            refreshToken: "rt"
-        )
+        let state = signedIn(expiresIn: -10)
         let transport = RoutedTransport(["/token": .init(status: 400, body: #"{"error":"invalid_grant"}"#)])
         let session = ExternalAuthSession(storage: try storage(state), transport: transport, now: { start })
         guard case .reauthorizationRequired = await session.freshAccessToken() else {
@@ -156,12 +143,7 @@ struct AuthSessionTests {
     }
 
     @Test func anExpiredTokenWithoutARefreshTokenRequiresSigningInAgain() async throws {
-        let state = ExternalAuthState(
-            capability: testCapability,
-            clientId: "c1",
-            accessToken: "old",
-            accessTokenExpiresAt: start.addingTimeInterval(-10)
-        )
+        let state = signedIn(expiresIn: -10, refreshToken: nil)
         let session = ExternalAuthSession(storage: try storage(state), transport: RoutedTransport(), now: { start })
         guard case .reauthorizationRequired = await session.freshAccessToken() else {
             Issue.record("Expected reauthorization")
@@ -170,13 +152,7 @@ struct AuthSessionTests {
     }
 
     @Test func aTemporaryFailureIsNotPermanent() async throws {
-        let state = ExternalAuthState(
-            capability: testCapability,
-            clientId: "c1",
-            accessToken: "old",
-            accessTokenExpiresAt: start.addingTimeInterval(-10),
-            refreshToken: "rt"
-        )
+        let state = signedIn(expiresIn: -10)
         let transport = RoutedTransport()
         transport.failure = URLError(.notConnectedToInternet)
         let session = ExternalAuthSession(storage: try storage(state), transport: transport, now: { start })
@@ -195,13 +171,7 @@ struct AuthSessionTests {
     }
 
     @Test func aFailedRefreshStillUsesATokenThatHasNotExpiredYet() async throws {
-        let state = ExternalAuthState(
-            capability: testCapability,
-            clientId: "c1",
-            accessToken: "old",
-            accessTokenExpiresAt: start.addingTimeInterval(30),
-            refreshToken: "rt"
-        )
+        let state = signedIn(expiresIn: 30)
         let transport = RoutedTransport()
         transport.failure = URLError(.timedOut)
         let session = ExternalAuthSession(storage: try storage(state), transport: transport, now: { start })
@@ -209,13 +179,7 @@ struct AuthSessionTests {
     }
 
     @Test func signOutDuringARefreshIsNotUndone() async throws {
-        let state = ExternalAuthState(
-            capability: testCapability,
-            clientId: "c1",
-            accessToken: "old",
-            accessTokenExpiresAt: start,
-            refreshToken: "rt"
-        )
+        let state = signedIn(expiresIn: 0)
         let slot = try storage(state)
         let transport = RoutedTransport(["/token": .init(status: 200, body: #"{"access_token":"new"}"#)])
         transport.delay = .milliseconds(100)

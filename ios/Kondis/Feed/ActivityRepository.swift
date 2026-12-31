@@ -35,7 +35,7 @@ final class ActivityRepository {
 
     /// The cached activities, newest first, matching [search] in name, description or sport when it is not blank.
     func activities(search: String = "") -> [Activity] {
-        cache.activities(search: search, limit: .max)
+        cache.activities(search: search)
     }
 
     /// The feed's card of an activity. Nil while the cache is still the last account's.
@@ -209,14 +209,6 @@ final class ActivityRepository {
             cache.removeImage(id: activityId, imageId: imageId)
             store.updateDetail(id: activityId) { $0.images.removeAll { $0.id == imageId } }
         }
-    }
-
-    func matchedRoutes(id: String) async throws -> MatchedRouteHistory {
-        try await app.api().matchedRoutes(id: id)
-    }
-
-    func bestEfforts(sport: String, type: String) async throws -> BestEffortHistory {
-        try await app.api().bestEfforts(sport: sport, type: type)
     }
 
     /// Uploads a photo to an activity. It shows after the next [refreshDetail].

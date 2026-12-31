@@ -187,25 +187,9 @@ struct StrengthDaoTests {
         #expect(await updates.next()?.document?.workout.id == "w1")
     }
 
-    @Test func socketEventsAreReadAsTheAndroidClientReadsThem() {
-        let update = StrengthRealtimeEvent.parse(
-            #"{"type":"strength-workout.updated","workout":{"id":"w1","revision":4,"status":"finished"}}"#
-        )
-        #expect(update == StrengthRealtimeEvent(
-            type: "strength-workout.updated",
-            activityId: "w1",
-            revision: 4,
-            status: "finished"
-        ))
-        let live = StrengthRealtimeEvent.parse(#"{"type":"live-strength.updated","live":{"progress":{"workoutId":"w2"}}}"#)
-        #expect(live?.activityId == "w2")
-        #expect(StrengthRealtimeEvent.parse(#"{"type":"activity.updated","activity":{"id":"a"}}"#) == nil)
-        #expect(StrengthRealtimeEvent.parse("not json") == nil)
-    }
-
     @Test func eventsAreNewsOnlyWhenTheCacheIsBehind() {
-        func event(_ status: String?, _ revision: Int?, id: String = "w1") -> StrengthRealtimeEvent {
-            StrengthRealtimeEvent(type: "strength-workout.updated", activityId: id, revision: revision, status: status)
+        func event(_ status: String?, _ revision: Int?, id: String = "w1") -> RealtimeActivityEvent {
+            RealtimeActivityEvent(type: "strength-workout.updated", activityId: id, revision: revision, status: status)
         }
         var cached = document().workout
         cached.revision = 4

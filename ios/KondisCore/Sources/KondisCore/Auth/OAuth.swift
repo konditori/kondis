@@ -17,26 +17,10 @@ public enum OAuthRedirect {
 public struct AuthorizationRequest: Hashable, Sendable {
     public var capability: ExternalOAuthCapability
     public var clientId: String
-    public var redirectUri: String
-    public var state: String
-    public var nonce: String
-    public var pkce: PKCE
-
-    public init(
-        capability: ExternalOAuthCapability,
-        clientId: String,
-        redirectUri: String = OAuthRedirect.uri,
-        state: String = randomURLSafeString(byteCount: 16),
-        nonce: String = randomURLSafeString(byteCount: 16),
-        pkce: PKCE = .generate()
-    ) {
-        self.capability = capability
-        self.clientId = clientId
-        self.redirectUri = redirectUri
-        self.state = state
-        self.nonce = nonce
-        self.pkce = pkce
-    }
+    public var redirectUri: String = OAuthRedirect.uri
+    public var state: String = randomURLSafeString(byteCount: 16)
+    public var nonce: String = randomURLSafeString(byteCount: 16)
+    public var pkce: PKCE = .generate()
 
     /// The authorization endpoint with this request's parameters, keeping any query the endpoint already
     /// has. The RFC 8707 `resource` asks for a token for the server's API, as the Android client does.
@@ -83,42 +67,29 @@ public struct AuthorizationRequest: Hashable, Sendable {
 /// An RFC 6749 token endpoint answer.
 public struct TokenResponse: Decodable, Hashable, Sendable {
     public var accessToken: String
-    public var tokenType: String?
     /// Seconds until the access token expires, when the provider says.
     public var expiresIn: Double?
     public var refreshToken: String?
-    public var idToken: String?
-    public var scope: String?
 
     public init(
         accessToken: String,
-        tokenType: String? = nil,
         expiresIn: Double? = nil,
-        refreshToken: String? = nil,
-        idToken: String? = nil,
-        scope: String? = nil
+        refreshToken: String? = nil
     ) {
         self.accessToken = accessToken
-        self.tokenType = tokenType
         self.expiresIn = expiresIn
         self.refreshToken = refreshToken
-        self.idToken = idToken
-        self.scope = scope
     }
 
     enum CodingKeys: String, CodingKey {
         case accessToken = "access_token"
-        case tokenType = "token_type"
         case expiresIn = "expires_in"
         case refreshToken = "refresh_token"
-        case idToken = "id_token"
-        case scope
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         accessToken = try c.decode(String.self, forKey: .accessToken)
-        tokenType = try c.decodeIfPresent(String.self, forKey: .tokenType)
         // Some providers send expires_in as a string.
         if let seconds = try? c.decodeIfPresent(Double.self, forKey: .expiresIn) {
             expiresIn = seconds
@@ -126,8 +97,6 @@ public struct TokenResponse: Decodable, Hashable, Sendable {
             expiresIn = (try? c.decodeIfPresent(String.self, forKey: .expiresIn)).flatMap { Double($0) }
         }
         refreshToken = try c.decodeIfPresent(String.self, forKey: .refreshToken)
-        idToken = try c.decodeIfPresent(String.self, forKey: .idToken)
-        scope = try c.decodeIfPresent(String.self, forKey: .scope)
     }
 }
 

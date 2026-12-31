@@ -15,8 +15,6 @@ final class StrengthNotifications {
 
     /// The running rest, with its actions. Shown quietly, in the list only, like Android's ongoing notification.
     nonisolated static let restCategory = "app.kondis.strength.rest"
-    nonisolated static let restOverCategory = "app.kondis.strength.rest-over"
-    nonisolated static let idleCategory = "app.kondis.strength.idle"
 
     private static let restingId = "strength-resting"
     private static let restOverId = "strength-rest-over"
@@ -32,15 +30,11 @@ final class StrengthNotifications {
         self.defaults = defaults
     }
 
-    /// The categories and their actions, registered at launch.
+    /// The one category with actions, registered at launch.
     static func categories() -> Set<UNNotificationCategory> {
         let more = UNNotificationAction(identifier: ADD_REST, title: tr("strength_rest_more"), options: [])
         let stop = UNNotificationAction(identifier: SKIP_REST, title: tr("strength_rest_stop"), options: [])
-        return [
-            UNNotificationCategory(identifier: restCategory, actions: [more, stop], intentIdentifiers: []),
-            UNNotificationCategory(identifier: restOverCategory, actions: [], intentIdentifiers: []),
-            UNNotificationCategory(identifier: idleCategory, actions: [], intentIdentifiers: []),
-        ]
+        return [UNNotificationCategory(identifier: restCategory, actions: [more, stop], intentIdentifiers: [])]
     }
 
     /// Brings the notifications in line with `workout`, the cached active workout, or takes them all away when
@@ -67,7 +61,6 @@ final class StrengthNotifications {
         over.title = tr("strength_rest_over")
         over.body = workout.name
         over.sound = .default
-        over.categoryIdentifier = Self.restOverCategory
         over.userInfo = info
         add(Self.restOverId, over, at: end, now: now)
 
@@ -105,7 +98,6 @@ final class StrengthNotifications {
             content.title = tr("strength_idle_title")
             content.body = tr("strength_idle_text", workout.name)
             content.sound = .default
-            content.categoryIdentifier = Self.idleCategory
             content.userInfo = ["id": workout.id]
             add(Self.idleId, content, at: due, now: now)
         }
@@ -181,7 +173,6 @@ final nonisolated class StrengthNotificationDelegate: NSObject, UNUserNotificati
     ) {
         let action = response.actionIdentifier
         let content = response.notification.request.content
-        let category = content.categoryIdentifier
         let id = content.userInfo["id"] as? String
         let end = content.userInfo["end"] as? String
         nonisolated(unsafe) let done = completionHandler
@@ -192,13 +183,7 @@ final nonisolated class StrengthNotificationDelegate: NSObject, UNUserNotificati
                     await StrengthRepository.shared.handleRestNotification(id: id, end: end, action: action)
                 }
             case UNNotificationDefaultActionIdentifier:
-                if [
-                    StrengthNotifications.restCategory,
-                    StrengthNotifications.restOverCategory,
-                    StrengthNotifications.idleCategory
-                ].contains(category) {
-                    NotificationCenter.default.post(name: .strengthNotificationOpened, object: nil)
-                }
+                NotificationCenter.default.post(name: .strengthNotificationOpened, object: nil)
             default:
                 break
             }

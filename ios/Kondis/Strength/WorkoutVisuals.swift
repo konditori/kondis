@@ -30,17 +30,17 @@ struct SetGlyph: View {
                     )
                 }
                 let mid = SetGlyphGeometry.mid
-                let iron = strengthColor(dark ? SetGlyphGeometry.ironOnDark : SetGlyphGeometry.iron)
+                let iron = Color(hex: dark ? SetGlyphGeometry.ironOnDark : SetGlyphGeometry.iron)
                 switch drawing {
                 case let .plates(viewWidth, plates):
                     let spec = SetGlyphGeometry.spec
                     context.fill(
                         rect(0, mid - spec.sleeveDiameter / 2, viewWidth, spec.sleeveDiameter, radius: 8),
-                        with: .color(strengthColor(SetGlyphGeometry.steel))
+                        with: .color(Color(hex: SetGlyphGeometry.steel))
                     )
                     context.fill(
                         rect(0, mid - spec.collarDiameter / 2, spec.collarWidth, spec.collarDiameter, radius: 8),
-                        with: .color(strengthColor(SetGlyphGeometry.steelDark))
+                        with: .color(Color(hex: SetGlyphGeometry.steelDark))
                     )
                     for plate in plates {
                         let colours = SetGlyphGeometry.plateColours(plate.weightKg)
@@ -48,11 +48,11 @@ struct SetGlyph: View {
                         let rim = dark && SetGlyphGeometry.isBlackPlate(plate.weightKg)
                             ? SetGlyphGeometry.ironOnDark : colours.edge
                         let shape = rect(plate.x, mid - plate.height / 2, plate.width, plate.height, radius: 10)
-                        context.fill(shape, with: .color(strengthColor(colours.fill)))
-                        context.stroke(shape, with: .color(strengthColor(rim)), lineWidth: 10 * scale)
+                        context.fill(shape, with: .color(Color(hex: colours.fill)))
+                        context.stroke(shape, with: .color(Color(hex: rim)), lineWidth: 10 * scale)
                     }
                 case .dumbbell:
-                    context.fill(rect(120, mid - 28, 280, 56, radius: 14), with: .color(strengthColor(SetGlyphGeometry.steel)))
+                    context.fill(rect(120, mid - 28, 280, 56, radius: 14), with: .color(Color(hex: SetGlyphGeometry.steel)))
                     context.fill(rect(40, mid - 120, 100, 240, radius: 30), with: .color(iron))
                     context.fill(rect(380, mid - 120, 100, 240, radius: 30), with: .color(iron))
                 case let .column(share):
@@ -146,8 +146,6 @@ struct WorkoutLifts: View {
     let units: UnitSystem
     var limit: Int = 6
     var edgePadding: CGFloat = 14
-    var cellPadding: CGFloat = 14
-    var glyphHeight: CGFloat = 44
 
     var body: some View {
         let recordLifts = Set(summary.records.map(\.exerciseId))
@@ -157,7 +155,7 @@ struct WorkoutLifts: View {
         let rows = stride(from: 0, to: shown.count, by: 3).map { Array(shown[$0 ..< min($0 + 3, shown.count)]) }
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                LiftRow(count: row.count, edgePadding: edgePadding, cellPadding: cellPadding) { slot, index in
+                LiftRow(count: row.count, edgePadding: edgePadding) { slot, index in
                     let lift = row[index]
                     let heaviest = lift.sets.map { $0.weightKg ?? 0 }.max() ?? 0
                     switch slot {
@@ -170,7 +168,7 @@ struct WorkoutLifts: View {
                         HStack(spacing: 6) {
                             WeightFigure(
                                 value: heaviest > 0
-                                    ? StrengthUI.weightIn(heaviest, unit)
+                                    ? weightIn(heaviest, unit)
                                     : "\(lift.sets.map(\.reps).max() ?? 0) \(tr("strength_reps_unit"))",
                                 size: 20
                             )
@@ -184,7 +182,7 @@ struct WorkoutLifts: View {
                         let run = SetRun.heaviest(lift.sets.map { (weightKg: $0.weightKg, reps: $0.reps) })
                         let caption = run.caption
                         let label = run.weightKg > 0
-                            ? "\(StrengthUI.weightIn(run.weightKg, unit)): \(caption)"
+                            ? "\(weightIn(run.weightKg, unit)): \(caption)"
                             : "\(caption) \(tr("strength_reps_unit"))"
                         VStack(alignment: .leading, spacing: 4) {
                             SetGlyph(
@@ -192,7 +190,7 @@ struct WorkoutLifts: View {
                                 equipment: lift.equipment,
                                 barKg: lift.barKg,
                                 heaviestKg: heaviest,
-                                height: glyphHeight,
+                                height: 44,
                                 unit: summary.weightUnit ?? "kg"
                             )
                             Text(verbatim: caption)
@@ -230,7 +228,7 @@ private enum LiftSlot: CaseIterable {
 private struct LiftRow<Cell: View>: View {
     let count: Int
     let edgePadding: CGFloat
-    let cellPadding: CGFloat
+    private let cellPadding: CGFloat = 14
     @ViewBuilder let cell: (LiftSlot, Int) -> Cell
 
     var body: some View {
@@ -296,7 +294,7 @@ struct LoggedSets: View {
                                     year: summary.year,
                                     labelled: true
                                 )
-                                if heaviest > 0 { WeightFigure(value: StrengthUI.weightIn(heaviest, unit), size: 18) }
+                                if heaviest > 0 { WeightFigure(value: weightIn(heaviest, unit), size: 18) }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -356,7 +354,6 @@ private struct LoggedSetRow: View {
     var body: some View {
         let record = !set.records.isEmpty
         let mark = record ? tr("strength_pr_badge")
-            : set.kind == "warmup" ? tr("strength_warmup_abbr")
             : set.kind == "drop" ? tr("strength_drop_abbr")
             : String(working)
         let markLabel: String? = record ? tr("strength_record")
@@ -394,15 +391,15 @@ private struct LoggedSetRow: View {
                 }
                 HStack(spacing: 8) {
                     // Each set as it was typed, so 135 lb stays 135 lb.
-                    if let weight = set.weightKg { Text(verbatim: StrengthUI.weightIn(weight, set.enteredUnit)) }
+                    if let weight = set.weightKg { Text(verbatim: weightIn(weight, set.enteredUnit)) }
                     if let reps = set.reps {
                         Text(verbatim: set.weightKg != nil ? "× \(reps)" : "\(reps) \(tr("strength_reps_unit"))")
                     }
-                    if let effort = StrengthUI.effortText(rpe: set.rpe, rir: set.rir) {
+                    if let effort = effortText(rpe: set.rpe, rir: set.rir) {
                         Text(verbatim: effort).foregroundStyle(Palette.textMuted)
                     }
-                    if let distance = set.distanceM { Text(tr("strength_value_metres", StrengthUI.weightText(distance))) }
-                    if let duration = set.durationSeconds { Text(verbatim: StrengthUI.clock(duration)) }
+                    if let distance = set.distanceM { Text(tr("strength_value_metres", weightText(distance))) }
+                    if let duration = set.durationSeconds { Text(verbatim: clock(duration)) }
                 }
                 .font(KondisFont.custom(14, .medium))
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -464,7 +461,7 @@ func strengthBanner(summary: StrengthSummary, units: UnitSystem) -> StrengthBann
     let others = Set(summary.records.map(\.exerciseId) + summary.exercises.filter { $0.yearRank != nil }.map(\.exerciseId))
     let more = others.subtracting([featured]).count
     if let record {
-        let weight = StrengthUI.weightIn(record.weightKg, unit)
+        let weight = weightIn(record.weightKg, unit)
         let text = switch record.kind {
         case "reps_at_weight":
             tr("strength_achievement_reps", record.exerciseName, weight, record.reps)
@@ -476,7 +473,7 @@ func strengthBanner(summary: StrengthSummary, units: UnitSystem) -> StrengthBann
         return StrengthBanner(rank: 1, record: true, text: text, more: more)
     }
     guard let best = yearBest, let year = summary.year else { return nil }
-    let set = tr("strength_weight_times_reps", StrengthUI.weightIn(best.top.weightKg ?? 0, unit), best.top.reps)
+    let set = tr("strength_weight_times_reps", weightIn(best.top.weightKg ?? 0, unit), best.top.reps)
     let text = best.rank == 1
         ? tr("strength_achievement_year", best.lift.exerciseName, year, set)
         : tr("strength_achievement_year_ranked", strengthOrdinal(best.rank), best.lift.exerciseName, year, set)

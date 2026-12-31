@@ -4,16 +4,9 @@ import SwiftUI
 /// The sport to record, chosen before the start from a searchable sheet of popular and other sports.
 struct ActivityTypePicker: View {
     let selectedSport: String
-    let enabled: Bool
     let onSportChange: (String) -> Void
 
     @State private var open = false
-
-    init(selectedSport: String, enabled: Bool, onSportChange: @escaping (String) -> Void) {
-        self.selectedSport = selectedSport
-        self.enabled = enabled
-        self.onSportChange = onSportChange
-    }
 
     var body: some View {
         Button {
@@ -33,7 +26,6 @@ struct ActivityTypePicker: View {
             .frame(height: 52)
         }
         .buttonStyle(.kondisSecondary)
-        .disabled(!enabled)
         .accessibilityLabel(tr("choose_activity_type"))
         .accessibilityValue(sportLabel(selectedSport))
         .accessibilityIdentifier("record-sport")
@@ -56,12 +48,12 @@ private struct ActivityTypeSheet: View {
     @State private var query = ""
 
     var body: some View {
-        let result = RecordSports.search(query)
+        let result = ActivityDetailRules.sportChoices(query: query)
         NavigationStack {
             List {
-                if !result.common.isEmpty {
+                if !result.popular.isEmpty {
                     Section {
-                        ForEach(result.common, id: \.self, content: row)
+                        ForEach(result.popular, id: \.self, content: row)
                     } header: {
                         sectionHeader(tr("popular"))
                     }
@@ -73,7 +65,7 @@ private struct ActivityTypeSheet: View {
                         sectionHeader(tr("more_activities"))
                     }
                 }
-                if result.common.isEmpty, result.more.isEmpty {
+                if result.popular.isEmpty, result.more.isEmpty {
                     Text(tr("no_sports_found"))
                         .font(KondisFont.bodyLarge)
                         .foregroundStyle(Palette.textMuted)

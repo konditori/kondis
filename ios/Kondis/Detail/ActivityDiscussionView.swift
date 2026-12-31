@@ -5,7 +5,6 @@ import SwiftUI
 /// ActivityDiscussionScreen. Older pages load as the end of the list comes into view, and the thread
 /// refreshes when someone else comments.
 struct ActivityDiscussionView: View {
-    let id: String
     @Environment(AppModel.self) private var app
     @Environment(Navigator.self) private var navigator
     @State private var model: ActivityDetailModel
@@ -13,7 +12,6 @@ struct ActivityDiscussionView: View {
     @FocusState private var composerFocused: Bool
 
     init(id: String) {
-        self.id = id
         _model = State(initialValue: ActivityDetailModel(id: id, loadsStrengthSets: false))
     }
 

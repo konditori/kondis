@@ -380,13 +380,7 @@ enum TakeoutUpload {
     private static let transport = URLSessionTransport(resourceTimeout: 900)
 
     static func api(_ app: AppModel) async throws -> KondisAPI {
-        let api = try await app.api()
-        return try KondisAPI(
-            root: api.root,
-            accessToken: api.accessToken,
-            externalAccessToken: api.externalAccessToken,
-            transport: transport
-        )
+        try await app.api().with(transport: transport)
     }
 }
 

@@ -16,12 +16,8 @@ final class PeopleModel {
     /// People whose follow or block is being sent, so their buttons wait.
     private(set) var busy: Set<String> = []
 
-    private let repository: SocialRepository
+    private let app = AppModel.shared
     @ObservationIgnored private var generation = 0
-
-    init(repository: SocialRepository = SocialRepository()) {
-        self.repository = repository
-    }
 
     var trimmedQuery: String { peopleQuery(query) }
 
@@ -41,7 +37,7 @@ final class PeopleModel {
         error = nil
         defer { if current == generation { loading = false } }
         do {
-            let found = try await repository.searchPeople(text)
+            let found = try await app.api().people(query: text)
             guard current == generation else { return }
             people = found
             searchedQuery = text
@@ -55,7 +51,7 @@ final class PeopleModel {
     func toggleFollow(_ person: PersonSearchResult) async {
         let action = FollowAction(person.relation)
         await change(person, errorKey: "could_not_update_follow_request", logMessage: "Could not change the follow") {
-            try await self.repository.perform(action, on: person.id)
+            try await self.app.api().perform(action, on: person.id)
             return action.applied(to: person.relation)
         }
     }
@@ -63,9 +59,9 @@ final class PeopleModel {
     func setBlocked(_ person: PersonSearchResult, _ blocked: Bool) async {
         await change(person, errorKey: "could_not_update_block", logMessage: "Could not change the block") {
             if blocked {
-                try await self.repository.block(person.id)
+                try await self.app.api().block(id: person.id)
             } else {
-                try await self.repository.unblock(person.id)
+                try await self.app.api().unblock(id: person.id)
             }
             var relation = person.relation
             relation.blockedByViewer = blocked
@@ -187,7 +183,7 @@ struct PeopleView: View {
                 navigator.openProfile(person.id, accountId: app.accountId)
             } label: {
                 HStack(spacing: 12) {
-                    Avatar(user: person.user, size: 40)
+                    UserAvatar(name: person.user.name, avatarPath: person.user.avatarUrl, size: 40)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(person.user.name)
                             .font(KondisFont.titleMedium)

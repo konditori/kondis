@@ -22,11 +22,6 @@ final class StrengthRepository {
     /// The account's cached workout and catalog, now and after every change.
     func observe(_ account: String) -> AsyncStream<StrengthSnapshot> { dao.observe(account) }
 
-    /// Workouts people show live, for the feed.
-    func liveActivities() async throws -> [StrengthLiveActivity] {
-        try await signedIn().api.liveStrengthActivities().filter { $0.strength != nil }
-    }
-
     func liveWorkout(id: String) async throws -> StrengthLiveView {
         try await signedIn().api.liveStrengthWorkout(id: id)
     }
@@ -42,7 +37,7 @@ final class StrengthRepository {
 
     /// Reads the active workout from the server. After an `event`, only if it brings news: the event about this
     /// phone's own edit waits here until the edit's answer is cached, and then says nothing new.
-    func refreshActive(after event: StrengthRealtimeEvent? = nil) async throws {
+    func refreshActive(after event: RealtimeActivityEvent? = nil) async throws {
         try await sync.withLock {
             let (account, api) = try await signedIn()
             if let event, await !event.isNews(for: dao.snapshot(account).document?.workout) { return }

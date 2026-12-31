@@ -13,14 +13,12 @@ private func takeoutJSON(
     total: String = "null",
     uploaded: Int = 0,
     processed: Int = 0,
-    failed: Int = 0,
-    duplicates: Int = 0,
     updatedAt: String = "2026-12-17T10:03:00.000Z"
 ) -> String {
     """
     {"importId":"imp-1","status":"\(status)",
      "archive":{"name":"export_123.zip","size":\(size),"received":\(received),"chunkSize":\(chunkSize)},
-     "total":\(total),"uploaded":\(uploaded),"processed":\(processed),"failed":\(failed),"duplicates":\(duplicates),
+     "total":\(total),"uploaded":\(uploaded),"processed":\(processed),"failed":0,"duplicates":0,
      "error":null,"failures":[],"createdAt":"2026-12-17T10:00:00.000Z","updatedAt":"\(updatedAt)"}
     """
 }
@@ -246,30 +244,23 @@ struct TakeoutPlanningTests {
 }
 
 /// Plays the server's side of a chunked upload: stores chunks sent at the right offset, answers a resend with the
-/// current state and a gap with 409, and fails the requests [failing] picks.
-private final class TakeoutServer: HTTPTransport, @unchecked Sendable {
+/// current state and a gap with 409, and fails the requests [failing] picks. [state] is the JSON it answers a
+/// request of the given method with, once it has [received] bytes.
+final class ChunkServer: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
-    private var received: Int64 = 0
+    private var received: Int64
     private var stored = Data()
     private var log: [String] = []
-    let size: Int64
-    let chunkSize: Int64
+    private let state: (_ method: String, _ received: Int64) -> String
     var failing: @Sendable (_ method: String, _ offset: Int64?, _ attempt: Int) -> Error? = { _, _, _ in nil }
 
-    init(size: Int64, chunkSize: Int64, received: Int64 = 0) {
-        self.size = size
-        self.chunkSize = chunkSize
+    init(received: Int64, state: @escaping (_ method: String, _ received: Int64) -> String) {
         self.received = received
+        self.state = state
     }
 
     var requests: [String] { lock.withLock { log } }
     var data: Data { lock.withLock { stored } }
-
-    func setReceived(_ value: Int64) { lock.withLock { received = value } }
-
-    private func state() -> String {
-        takeoutJSON(status: received >= size ? "scanning" : "receiving", received: received, size: size, chunkSize: chunkSize)
-    }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let method = request.httpMethod ?? "GET"
@@ -279,16 +270,24 @@ private final class TakeoutServer: HTTPTransport, @unchecked Sendable {
             log.append("\(method) \(request.url!.path)\(offset.map { "?\($0)" } ?? "")")
             let attempt = log.count
             if let error = failing(method, offset, attempt) { throw error }
-            guard method == "PUT", let offset else { return (200, state()) }
-            if offset < received { return (200, state()) }
-            if offset > received { return (409, #"{"message":"Expected offset \#(received)"}"#) }
-            let chunk = request.httpBody ?? Data()
-            stored.append(chunk)
-            received += Int64(chunk.count)
-            return (200, state())
+            if method == "PUT", let offset {
+                if offset > received { return (409, #"{"message":"Expected offset \#(received)"}"#) }
+                if offset == received {
+                    let chunk = request.httpBody ?? Data()
+                    stored.append(chunk)
+                    received += Int64(chunk.count)
+                }
+            }
+            return (200, state(method, received))
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
         return (Data(body.utf8), response)
+    }
+}
+
+private func takeoutServer(received: Int64 = 0) -> ChunkServer {
+    ChunkServer(received: received) { _, received in
+        takeoutJSON(status: received >= 100 ? "scanning" : "receiving", received: received)
     }
 }
 
@@ -303,7 +302,7 @@ struct TakeoutUploaderTests {
     private let file = Data((0 ..< 100).map { UInt8($0) })
 
     private func uploader(
-        _ server: TakeoutServer,
+        _ server: ChunkServer,
         source: TakeoutSource = .strava,
         sleeps: EventLog? = nil
     ) throws -> TakeoutUploader {
@@ -316,7 +315,7 @@ struct TakeoutUploaderTests {
     }
 
     @Test func sendsTheFileInOrderedChunks() async throws {
-        let server = TakeoutServer(size: 100, chunkSize: 40)
+        let server = takeoutServer()
         let events = EventLog()
         let done = try await uploader(server).upload(try takeout(status: "receiving"), read: read(file)) { events.add($0) }
         #expect(done.status == .scanning)
@@ -334,7 +333,7 @@ struct TakeoutUploaderTests {
     }
 
     @Test func aKondisTakeoutGoesToItsOwnImports() async throws {
-        let server = TakeoutServer(size: 100, chunkSize: 40)
+        let server = takeoutServer()
         // The device thinks 40 bytes arrived; the server has none, so it asks the Kondis import where it stands.
         let start = try takeout(status: "receiving", received: 40)
         let done = try await uploader(server, source: .kondis).upload(start, read: read(file)) { _ in }
@@ -350,8 +349,7 @@ struct TakeoutUploaderTests {
     }
 
     @Test func aResendContinuesWhereTheServerIs() async throws {
-        let server = TakeoutServer(size: 100, chunkSize: 40)
-        server.setReceived(80)
+        let server = takeoutServer(received: 80)
         // The device thinks only 40 bytes arrived; the server has 80 (a lost answer) and stores nothing twice.
         let resumed = try await uploader(server).upload(try takeout(status: "receiving", received: 40), read: read(file)) { _ in }
         #expect(resumed.archive?.received == 100)
@@ -361,7 +359,7 @@ struct TakeoutUploaderTests {
     }
 
     @Test func networkErrorsRetryWithBackoffThenAskTheServer() async throws {
-        let server = TakeoutServer(size: 100, chunkSize: 40)
+        let server = takeoutServer()
         server.failing = { method, offset, attempt in
             method == "PUT" && offset == 40 && attempt <= 5 ? URLError(.networkConnectionLost) : nil
         }
@@ -380,12 +378,12 @@ struct TakeoutUploaderTests {
     @Test func aFirewallPageIsRetriedThenReportedWithItsRayID() async throws {
         let page = Data("<!DOCTYPE html><title>Attention Required! | Cloudflare</title>".utf8)
         let blocked = HTTPError(status: 403, body: page, headers: ["CF-RAY": "8f1e2d3c4b5a6978-ARN"])
-        let passing = TakeoutServer(size: 100, chunkSize: 40)
+        let passing = takeoutServer()
         passing.failing = { method, offset, attempt in method == "PUT" && offset == 40 && attempt <= 3 ? blocked : nil }
         let done = try await uploader(passing).upload(try takeout(status: "receiving"), read: read(file)) { _ in }
         #expect(done.archive?.received == 100)
 
-        let stuck = TakeoutServer(size: 100, chunkSize: 40)
+        let stuck = takeoutServer()
         stuck.failing = { method, offset, _ in method == "PUT" && offset == 40 ? blocked : nil }
         await #expect(throws: TakeoutFirewallBlock(ray: "8f1e2d3c4b5a6978-ARN")) {
             _ = try await uploader(stuck).upload(try takeout(status: "receiving"), read: read(file)) { _ in }
@@ -395,7 +393,7 @@ struct TakeoutUploaderTests {
     }
 
     @Test func refusalsStopTheUpload() async {
-        let server = TakeoutServer(size: 100, chunkSize: 40)
+        let server = takeoutServer()
         server.failing = { _, _, _ in HTTPError(status: 404) }
         await #expect(throws: HTTPError.self) {
             _ = try await uploader(server).upload(try takeout(status: "receiving"), read: read(file)) { _ in }
@@ -404,7 +402,7 @@ struct TakeoutUploaderTests {
     }
 
     @Test func anImportThatStoppedReceivingEndsTheUpload() async throws {
-        let server = TakeoutServer(size: 100, chunkSize: 40)
+        let server = takeoutServer()
         let cancelled = try takeout(status: "cancelled", received: 40)
         let result = try await uploader(server).upload(cancelled, read: read(file)) { _ in }
         #expect(result.status == .cancelled)

@@ -18,14 +18,6 @@ enum LoginStage: Equatable {
     case oauthSignedIn(serverUrl: String)
     /// A gateway is present but this app cannot complete its login.
     case unsupportedGateway(serverUrl: String, reason: String)
-
-    var serverUrl: String? {
-        switch self {
-        case let .directReady(url), let .initialSetupRequired(url), let .oauthReady(url, _), let .oauthSignedIn(url),
-             let .unsupportedGateway(url, _): url
-        case .enteringServer, .checkingServer: nil
-        }
-    }
 }
 
 nonisolated let appLog = Logger(subsystem: "org.kondis.app", category: "app")
@@ -123,12 +115,7 @@ final class AppModel {
         store.setUnitSystem(units, pending: true)
         reload()
         guard isSignedIn else { return }
-        do {
-            try await api().updateMe(["unitSystem": .string(units.account)])
-            store.setUnitSystem(units)
-        } catch {
-            logFailure("Could not send the unit system to the account", error)
-        }
+        await syncUnits(accountUnits: nil)
     }
 
     /// Probes [rawUrl] without sending any credentials, then moves the sign-in screen on.
@@ -168,8 +155,6 @@ final class AppModel {
     func login(email: String, password: String) async {
         loginError = nil
         do {
-            if let serverUrl = loginStage.serverUrl { try store.setServerUrl(serverUrl) }
-            reload()
             let response = try await api().login(LoginRequest(
                 email: email.trimmingCharacters(in: .whitespacesAndNewlines),
                 password: password

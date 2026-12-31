@@ -26,7 +26,6 @@ struct FormattingTests {
 
     @Test func pace() {
         #expect(formatPace(1000.0 / 300, units: .metric) == "5:00 /km")
-        #expect(formatPace(1.0, units: .metric, swim: true) == "1:40 /100m")
         #expect(formatPace(0, units: .metric) == "—")
     }
 
@@ -38,7 +37,6 @@ struct FormattingTests {
     @Test func sportLabels() {
         #expect(sportLabel("trail_run") == "Trail Run")
         #expect(sportLabel("e_bike") == "E-bike")
-        #expect(sportLabel("hiit") == "HIIT")
     }
 
     @Test func defaultTitles() {

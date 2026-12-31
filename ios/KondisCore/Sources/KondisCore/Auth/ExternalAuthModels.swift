@@ -2,25 +2,16 @@ import Foundation
 
 /// RFC 9728 protected-resource metadata: which authorization server guards a resource.
 public struct ProtectedResourceMetadata: Codable, Hashable, Sendable {
-    public var resource: String?
     public var authorizationServers: [String]
     public var scopesSupported: [String]
 
-    public init(resource: String? = nil, authorizationServers: [String] = [], scopesSupported: [String] = []) {
-        self.resource = resource
-        self.authorizationServers = authorizationServers
-        self.scopesSupported = scopesSupported
-    }
-
     enum CodingKeys: String, CodingKey {
-        case resource
         case authorizationServers = "authorization_servers"
         case scopesSupported = "scopes_supported"
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        resource = try c.decodeIfPresent(String.self, forKey: .resource)
         authorizationServers = try c.decode(.authorizationServers, or: [])
         scopesSupported = try c.decode(.scopesSupported, or: [])
     }
@@ -35,22 +26,6 @@ public struct AuthorizationServerMetadata: Codable, Hashable, Sendable {
     public var registrationEndpoint: String?
     public var revocationEndpoint: String?
     public var scopesSupported: [String]
-
-    public init(
-        issuer: String,
-        authorizationEndpoint: String,
-        tokenEndpoint: String,
-        registrationEndpoint: String? = nil,
-        revocationEndpoint: String? = nil,
-        scopesSupported: [String] = []
-    ) {
-        self.issuer = issuer
-        self.authorizationEndpoint = authorizationEndpoint
-        self.tokenEndpoint = tokenEndpoint
-        self.registrationEndpoint = registrationEndpoint
-        self.revocationEndpoint = revocationEndpoint
-        self.scopesSupported = scopesSupported
-    }
 
     enum CodingKeys: String, CodingKey {
         case issuer

@@ -63,7 +63,6 @@ struct ActivityVideoModelTests {
         let video = ActivityImage(id: "v1", kind: "video", original: "/o", video: "/v")
         #expect(ActivityDetailRules.displayPath(video) == nil)
         #expect(ActivityDetailRules.thumbnailPath(video) == nil)
-        #expect(slidePath(video) == nil)
         #expect(ActivityDetailRules.videoPath(video) == "/v")
         let poster = ActivityImage(id: "v2", kind: "video", thumbnail: "/t", preview: "/p", original: "/o")
         #expect(ActivityDetailRules.displayPath(poster) == "/p")
@@ -79,21 +78,16 @@ struct ActivityVideoModelTests {
          "video":{"enabled":true,"maxBytes":4294967296,"chunkBytes":16777216,"maxDurationSeconds":1800}}}
         """
         let capabilities = try KondisJSON.decoder().decode(UploadCapabilitiesResponse.self, from: Data(json.utf8))
-        #expect(capabilities.acceptsVideos)
+        #expect(capabilities.video?.enabled == true)
         #expect(capabilities.takeoutArchiveBytes == 10)
-        #expect(capabilities.video == VideoUploadCapabilities(
-            enabled: true,
-            maxBytes: 4_294_967_296,
-            chunkBytes: 16_777_216,
-            maxDurationSeconds: 1800
-        ))
+        #expect(capabilities.video == VideoUploadCapabilities(enabled: true, maxBytes: 4_294_967_296))
         let older = try KondisJSON.decoder().decode(UploadCapabilitiesResponse.self, from: Data(#"{"uploads":{}}"#.utf8))
-        #expect(!older.acceptsVideos)
+        #expect(older.video == nil)
         let off = try KondisJSON.decoder().decode(
             UploadCapabilitiesResponse.self,
             from: Data(#"{"uploads":{"video":{"enabled":false}}}"#.utf8)
         )
-        #expect(!off.acceptsVideos)
+        #expect(off.video?.enabled == false)
         let odd = try KondisJSON.decoder().decode(
             UploadCapabilitiesResponse.self,
             from: Data(#"{"uploads":{"video":"yes","limits":{"takeoutArchiveBytes":5}}}"#.utf8)
@@ -181,10 +175,9 @@ struct VideoUploadPhaseTests {
     }
 
     @Test func pollingSlowsWhileNothingChanges() {
-        #expect(videoPollDelay(after: nil, changed: false) == 2)
-        #expect(videoPollDelay(after: 2, changed: false) == 3)
-        #expect(videoPollDelay(after: 8, changed: false) == 10)
-        #expect(videoPollDelay(after: 10, changed: true) == 2)
+        #expect(videoPollDelay(after: nil) == 2)
+        #expect(videoPollDelay(after: 2) == 3)
+        #expect(videoPollDelay(after: 8) == 10)
     }
 }
 
@@ -224,7 +217,7 @@ struct ActivityVideoEndpointTests {
         let state = try await api.activityVideo(activityId: "a1", videoId: "v1")
         #expect(state.video.progress == 0.5)
         transport.body = Data(#"{"uploads":{"video":{"enabled":true}}}"#.utf8)
-        #expect(try await api.uploadCapabilities().acceptsVideos)
+        #expect(try await api.uploadCapabilities().video?.enabled == true)
         #expect(transport.requests.map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" } == [
             "GET /api/v1/activities/a1/videos/v1",
             "GET /api/v1/capabilities",
@@ -232,68 +225,24 @@ struct ActivityVideoEndpointTests {
     }
 }
 
-/// Plays the server's side of a video upload: stores chunks sent at the right offset, answers a resend with the
-/// current state and a gap with 409, then reports conversion steps from [conversion] one status check at a time.
-private final class VideoServer: HTTPTransport, @unchecked Sendable {
-    private let lock = NSLock()
-    private var received: Int64 = 0
-    private var stored = Data()
-    private var log: [String] = []
-    private var steps: [String]
-    let size: Int64
-    let chunkSize: Int64
-    var failing: @Sendable (_ method: String, _ offset: Int64?, _ attempt: Int) -> Error? = { _, _, _ in nil }
-
-    /// [conversion] holds the JSON status of each check after the upload, such as `processing:0.5` or `ready`.
-    init(size: Int64, chunkSize: Int64, received: Int64 = 0, conversion: [String] = ["ready"]) {
-        self.size = size
-        self.chunkSize = chunkSize
-        self.received = received
-        steps = conversion
-    }
-
-    var requests: [String] { lock.withLock { log } }
-    var data: Data { lock.withLock { stored } }
-
-    func setReceived(_ value: Int64) { lock.withLock { received = value } }
-
-    private func state(advance: Bool) -> String {
-        guard received >= size else { return videoJSON(status: "uploading", received: received, size: size, chunkSize: chunkSize) }
-        let step = steps.first ?? "ready"
-        if advance, steps.count > 1 { steps.removeFirst() }
-        let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
-        let status = parts[0]
-        let progress = parts.count > 1 && status == "processing" ? Double(parts[1]) : nil
-        let error = parts.count > 1 && status == "failed" ? parts[1] : nil
-        return videoJSON(status: status, received: received, size: size, chunkSize: chunkSize, progress: progress, error: error)
-    }
-
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let method = request.httpMethod ?? "GET"
-        let offset = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
-            .queryItems?.first { $0.name == "offset" }?.value.flatMap { Int64($0) }
-        let (status, body): (Int, String) = try lock.withLock {
-            log.append("\(method) \(request.url!.path)\(offset.map { "?\($0)" } ?? "")")
-            let attempt = log.count
-            if let error = failing(method, offset, attempt) { throw error }
-            guard method == "PUT", let offset else {
-                // The first check after the whole file arrived says it is pending.
-                return (200, state(advance: true))
-            }
-            if offset < received { return (200, state(advance: false)) }
-            if offset > received { return (409, #"{"message":"Expected offset \#(received)"}"#) }
-            let chunk = request.httpBody ?? Data()
-            stored.append(chunk)
-            received += Int64(chunk.count)
-            return (
-                200,
-                received >= size
-                    ? videoJSON(status: "pending", received: received, size: size, chunkSize: chunkSize)
-                    : state(advance: false)
-            )
+/// A server that takes a video, then reports the steps in [conversion], such as `processing:0.5` or `ready`, one
+/// status check at a time.
+private func videoServer(chunkSize: Int64 = 40, received: Int64 = 0, conversion: [String] = ["ready"]) -> ChunkServer {
+    var steps = conversion
+    return ChunkServer(received: received) { method, received in
+        func json(_ status: String, progress: Double? = nil, error: String? = nil) -> String {
+            videoJSON(status: status, received: received, chunkSize: chunkSize, progress: progress, error: error)
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
-        return (Data(body.utf8), response)
+        if received < 100 { return json("uploading") }
+        // The answer to the last chunk.
+        if method == "PUT" { return json("pending") }
+        let step = steps.count > 1 ? steps.removeFirst() : steps[0]
+        let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
+        return switch parts[0] {
+        case "processing": json("processing", progress: Double(parts[1]))
+        case "failed": json("failed", error: parts[1])
+        default: json(parts[0])
+        }
     }
 }
 
@@ -310,7 +259,7 @@ private final class VideoEventLog: @unchecked Sendable {
 struct VideoUploaderTests {
     private let file = Data((0 ..< 100).map { UInt8($0) })
 
-    private func uploader(_ server: VideoServer, log: VideoEventLog = VideoEventLog()) throws -> VideoUploader {
+    private func uploader(_ server: ChunkServer, log: VideoEventLog = VideoEventLog()) throws -> VideoUploader {
         let api = try KondisAPI(root: "https://kondis.example", accessToken: "tok", transport: server)
         return VideoUploader(api: { api }, sleep: { log.sleep($0) })
     }
@@ -320,7 +269,7 @@ struct VideoUploaderTests {
     }
 
     @Test func sendsTheFileInChunksThenFollowsTheConversion() async throws {
-        let server = VideoServer(size: 100, chunkSize: 40, conversion: ["pending", "processing:0.5", "ready"])
+        let server = videoServer(conversion: ["pending", "processing:0.5", "ready"])
         let log = VideoEventLog()
         let done = try await uploader(server, log: log)
             .run(activityId: "a1", try videoUpload("uploading"), read: read(file)) { log.add($0) }
@@ -350,14 +299,13 @@ struct VideoUploaderTests {
     }
 
     @Test func aFailedConversionEndsTheWaitWithItsReason() async throws {
-        let server = VideoServer(size: 100, chunkSize: 40, conversion: ["processing:0.1", "failed:Too long"])
+        let server = videoServer(conversion: ["processing:0.1", "failed:Too long"])
         let done = try await uploader(server).run(activityId: "a1", try videoUpload("uploading"), read: read(file)) { _ in }
         #expect(VideoUploadPhase(done) == .processingFailed(detail: "Too long"))
     }
 
     @Test func anUploadResumesWhereTheServerIs() async throws {
-        let server = VideoServer(size: 100, chunkSize: 40)
-        server.setReceived(80)
+        let server = videoServer(received: 80)
         // The device thinks 40 bytes arrived; the server has 80 (a lost answer) and stores nothing twice.
         let done = try await uploader(server)
             .upload(activityId: "a1", try videoUpload("uploading", received: 40), read: read(file)) { _ in }
@@ -370,7 +318,7 @@ struct VideoUploaderTests {
     }
 
     @Test func aGapIsAConflictThatRereadsTheStatus() async throws {
-        let server = VideoServer(size: 100, chunkSize: 40)
+        let server = videoServer()
         let done = try await uploader(server)
             .upload(activityId: "a1", try videoUpload("uploading", received: 40), read: read(file)) { _ in }
         #expect(done.upload.received == 100)
@@ -383,7 +331,7 @@ struct VideoUploaderTests {
     }
 
     @Test func networkErrorsBackOffThenAskTheServer() async throws {
-        let server = VideoServer(size: 100, chunkSize: 40)
+        let server = videoServer()
         server.failing = { method, offset, attempt in
             method == "PUT" && offset == 40 && attempt <= 5 ? URLError(.networkConnectionLost) : nil
         }
@@ -398,7 +346,7 @@ struct VideoUploaderTests {
     }
 
     @Test func refusalsStopTheUpload() async {
-        let server = VideoServer(size: 100, chunkSize: 40)
+        let server = videoServer()
         server.failing = { _, _, _ in HTTPError(status: 404) }
         await #expect(throws: HTTPError.self) {
             _ = try await uploader(server).upload(activityId: "a1", try videoUpload("uploading"), read: read(file)) { _ in }
@@ -407,7 +355,7 @@ struct VideoUploaderTests {
     }
 
     @Test func endlessConflictsGiveUp() async {
-        let server = VideoServer(size: 100, chunkSize: 40)
+        let server = videoServer()
         server.failing = { method, _, _ in method == "PUT" ? HTTPError(status: 409) : nil }
         await #expect(throws: HTTPError.self) {
             _ = try await uploader(server).upload(activityId: "a1", try videoUpload("uploading"), read: read(file)) { _ in }
@@ -417,7 +365,7 @@ struct VideoUploaderTests {
     }
 
     @Test func aVideoDeletedWhileConvertingEndsTheWait() async {
-        let server = VideoServer(size: 100, chunkSize: 40)
+        let server = videoServer()
         server.failing = { method, _, _ in method == "GET" ? HTTPError(status: 404) : nil }
         await #expect(throws: HTTPError.self) {
             _ = try await uploader(server).run(activityId: "a1", try videoUpload("uploading"), read: read(file)) { _ in }
@@ -425,7 +373,7 @@ struct VideoUploaderTests {
     }
 
     @Test func aPassingFailureWhileConvertingIsCheckedAgain() async throws {
-        let server = VideoServer(size: 100, chunkSize: 40, conversion: ["ready"])
+        let server = videoServer()
         // Three chunks go first, so the fourth request is the first status check.
         server.failing = { method, _, attempt in method == "GET" && attempt == 4 ? HTTPError(status: 503) : nil }
         let log = VideoEventLog()
@@ -436,7 +384,7 @@ struct VideoUploaderTests {
     }
 
     @Test func aVideoThatStoppedTakingChunksSendsNothing() async throws {
-        let server = VideoServer(size: 100, chunkSize: 40)
+        let server = videoServer()
         let done = try await uploader(server).upload(activityId: "a1", try videoUpload("failed", received: 40), read: read(file)) { _ in }
         #expect(done.video.status == "failed")
         #expect(server.requests.isEmpty)
@@ -447,7 +395,7 @@ struct VideoUploaderTests {
         try file.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let reader = try TakeoutFileReader(url: url)
-        let server = VideoServer(size: reader.size, chunkSize: 30)
+        let server = videoServer(chunkSize: 30)
         let start = ActivityVideoUpload(
             video: ActivityImage(id: "v1", kind: "video", status: "uploading"),
             upload: VideoUploadProgress(size: reader.size, received: 0, chunkSize: 30)

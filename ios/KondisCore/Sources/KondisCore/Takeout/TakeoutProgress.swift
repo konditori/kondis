@@ -47,12 +47,6 @@ public struct TakeoutStepProgress: Hashable, Identifiable, Sendable {
 
     public var id: Int { step.rawValue }
 
-    public init(step: TakeoutStep, state: TakeoutStepState, fraction: Double?) {
-        self.step = step
-        self.state = state
-        self.fraction = fraction
-    }
-
     /// The step's own percent, shown beside it while it runs.
     public var percent: Int? { fraction.map { Int(($0 * 100).rounded()) } }
 }
@@ -78,7 +72,7 @@ public struct TakeoutProgress: Hashable, Sendable {
         let unpackFraction = total > 0 ? min(1, Double(item.uploaded) / Double(total)) : 0
         let importFraction = total > 0 ? min(1, Double(item.processed) / Double(total)) : 0
 
-        steps = TakeoutStep.allCases.map { step in
+        let steps = TakeoutStep.allCases.map { step in
             let state: TakeoutStepState
             if let stage {
                 if step.rawValue < stage.rawValue {
@@ -104,16 +98,11 @@ public struct TakeoutProgress: Hashable, Sendable {
             }
             return TakeoutStepProgress(step: step, state: state, fraction: fraction)
         }
+        self.steps = steps
         current = stage
-
-        percent = switch stage {
-        case nil: 100
-        case .upload: Int((Double(TakeoutStep.upload.weight) * uploadFraction).rounded())
-        case .check: TakeoutStep.check.start
-        case .unpack: TakeoutStep.unpack.start + Int((Double(TakeoutStep.unpack.weight) * unpackFraction).rounded())
-        case .importing:
-            TakeoutStep.importing.start + Int((Double(TakeoutStep.importing.weight) * importFraction).rounded())
-        }
+        percent = stage.map { stage in
+            stage.start + Int((Double(stage.weight) * (steps[stage.rawValue].fraction ?? 0)).rounded())
+        } ?? 100
     }
 
     /// The step number (1…4) the import is at, for "Step 3 of 4".

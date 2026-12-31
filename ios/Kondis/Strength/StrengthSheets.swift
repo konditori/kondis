@@ -75,14 +75,12 @@ struct StrengthPicker: View {
 
 /// Sets how long the rest that runs, or the next one, lasts, in steps of 30 seconds up to an hour.
 struct RestTimeSheet: View {
-    let initial: Int
     let onClose: () -> Void
     let onSet: (Int) -> Void
 
     @State private var seconds: Int
 
     init(initial: Int, onClose: @escaping () -> Void, onSet: @escaping (Int) -> Void) {
-        self.initial = initial
         self.onClose = onClose
         self.onSet = onSet
         _seconds = State(initialValue: initial)
@@ -97,7 +95,7 @@ struct RestTimeSheet: View {
                     .buttonStyle(.strengthText)
                     .accessibilityIdentifier("strength-rest-less")
                 Spacer()
-                Text(verbatim: StrengthUI.clock(seconds))
+                Text(verbatim: clock(seconds))
                     .font(KondisFont.displaySmall)
                     .monospacedDigit()
                     .accessibilityIdentifier("strength-rest-seconds")

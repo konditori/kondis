@@ -77,8 +77,8 @@ struct StrengthBestsTests {
         let row = StrengthExercise(id: "row", name: "Row", equipment: "cable", measure: "weight_reps")
         let lift = BestLift(value: 100, weightKg: 100, reps: 1, workoutId: "w", achievedAt: "2026-03-01T10:00:00Z")
         let bests = [
-            LiftBests(exercise: squat, e1rm: lift, heaviest: lift, lastTrainedAt: nil),
-            LiftBests(exercise: plank, e1rm: nil, heaviest: nil, lastTrainedAt: nil),
+            LiftBests(exercise: squat, e1rm: lift, heaviest: lift),
+            LiftBests(exercise: plank, e1rm: nil, heaviest: nil),
         ]
         #expect(liftChoices(bests, showing: nil) == [LiftChoice(id: "squat", name: "Squat")])
         let detail = ExerciseDetail(
@@ -121,8 +121,8 @@ struct StrengthBestsTests {
             ],
             heaviest: nil, bestE1rm: nil, repMaxes: []
         )
-        #expect(strengthProgressPoints(detail, byWeight: true).map(\.value) == [100, 110])
-        #expect(strengthProgressPoints(detail, byWeight: false).map(\.value) == [117, 128])
+        #expect(strengthProgress(detail, byWeight: true).map(\.point.value) == [100, 110])
+        #expect(strengthProgress(detail, byWeight: false).map(\.point.value) == [117, 128])
         // Each point keeps its workout, so the chart can follow the past workouts; w0, with only a warm-up, has
         // no point by weight.
         #expect(strengthProgress(detail, byWeight: true).map(\.workoutId) == ["w1", "w2"])
@@ -257,12 +257,14 @@ struct ProgressChartMathTests {
                 value: 1500, overallRank: overall, year: 2026, yearRank: year
             )
         }
-        let points = ProgressChartMath.points([
+        let efforts = [
             effort("b", "2026-05-01T00:00:00Z", overall: 1, year: 1),
             effort("a", "2026-01-01T00:00:00Z", overall: 7, year: 4),
             effort("x", "not a date", overall: 2, year: 2),
-        ])
+        ]
+        let points = ProgressChartMath.points(efforts)
         #expect(points.count == 2)
+        #expect(ProgressChartMath.charted(efforts).map(\.activityId) == ["a", "b"])
         #expect(points[0].rank == nil && points[0].yearRank == nil)
         #expect(points[1].rank == 1 && points[1].yearRank == 1)
     }
@@ -380,19 +382,6 @@ struct ProgressChartMathTests {
         #expect(ProgressChartMath.newestInView(position: 9.5, count: 40) == 10)
         #expect(ProgressChartMath.newestInView(position: 39, count: 40) == 39)
         #expect(ProgressChartMath.newestInView(position: -1, count: 40) == 0)
-    }
-
-    @Test func chartedEffortsMatchTheChartColumns() {
-        func effort(_ id: String, _ startedAt: String) -> BestEffortHistoryEffort {
-            BestEffortHistoryEffort(
-                activityId: id, activityName: nil, sport: "run", startedAt: startedAt, elapsedTime: 1500,
-                value: 1500, overallRank: 9, year: 2026, yearRank: 9
-            )
-        }
-        let efforts = [
-            effort("c", "2026-06-01T00:00:00Z"), effort("x", "not a date"), effort("a", "2026-01-01T00:00:00Z"),
-        ]
-        #expect(ProgressChartMath.charted(efforts).map(\.activityId) == ["a", "c"])
     }
 }
 

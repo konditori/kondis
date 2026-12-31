@@ -57,13 +57,12 @@ public struct ServerCapabilityProber: Sendable {
     /// Turns a translation key and its arguments into the text shown to the user.
     private let translate: @Sendable (String, [String]) -> String
 
-    /// [translate] defaults to the app's bundled catalog; tests pass their own.
     public init(
         transport: HTTPTransport = URLSessionTransport.shared,
-        translate: (@Sendable (String, [String]) -> String)? = nil
+        translate: @escaping @Sendable (String, [String]) -> String
     ) {
         self.transport = transport
-        self.translate = translate ?? { BundledCatalog.shared.string($0, $1) }
+        self.translate = translate
     }
 
     /// Throws for an invalid address (a `KondisError`) and when the server cannot be reached at all, so the
@@ -157,19 +156,11 @@ public struct ServerCapabilityProber: Sendable {
     }
 
     private func initialSetupRequired(_ api: KondisAPI) async -> Bool {
-        struct SetupStatus: Decodable {
-            var setupRequired: Bool
-            init(from decoder: Decoder) throws {
-                let c = try decoder.container(keyedBy: CodingKeys.self)
-                setupRequired = try c.decode(.setupRequired, or: false)
-            }
-
-            enum CodingKeys: String, CodingKey { case setupRequired }
-        }
+        struct SetupStatus: Decodable { var setupRequired: Bool? }
         guard let url = try? api.url("auth/setup"),
               let status = try? await fetch(SetupStatus.self, url.absoluteString)
         else { return false }
-        return status.setupRequired
+        return status.setupRequired ?? false
     }
 
     private func redirectReason(_ response: HTTPURLResponse) -> String {
@@ -217,15 +208,4 @@ public struct ServerCapabilityProber: Sendable {
         }
         return path.isEmpty ? beforePath : beforePath + [origin + "/\(path)/.well-known/openid-configuration"]
     }
-}
-
-/// The bundled translation catalog, for text KondisCore builds itself, such as an unsupported gateway's
-/// reason. On Apple platforms this is the app's `i18n` folder; without one, a key reads as itself.
-enum BundledCatalog {
-    static let shared: Translations = {
-        guard let directory = Bundle.main.url(forResource: "i18n", withExtension: nil) else {
-            return Translations(locale: "en", strings: [:], fallback: [:])
-        }
-        return Translations(directory: directory, preferredLanguages: Locale.preferredLanguages)
-    }()
 }

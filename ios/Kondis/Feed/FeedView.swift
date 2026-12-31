@@ -196,7 +196,7 @@ struct FeedLiveStrengthCard: View {
                     }
                     Spacer(minLength: 8)
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        Text(verbatim: FeedFormat.clock(FeedFormat.liveElapsed(
+                        Text(verbatim: clock(FeedFormat.liveElapsed(
                             startedAt: activity.startedAt,
                             pausedAt: progress.pausedAt,
                             pausedSeconds: progress.pausedSeconds,

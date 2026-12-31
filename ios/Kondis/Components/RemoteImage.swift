@@ -66,12 +66,7 @@ final class ImageLoader {
             let api = try await AppModel.shared.api()
             // A request started by a task that is already cancelled would run to its end.
             try Task.checkCancellation()
-            return try await KondisAPI(
-                root: api.root,
-                accessToken: api.accessToken,
-                externalAccessToken: api.externalAccessToken,
-                transport: transport
-            ).data(at: path)
+            return try await api.with(transport: transport).data(at: path)
         } catch {
             logFailure("Could not load image \(path)", error)
             return nil
@@ -168,12 +163,6 @@ struct UserAvatar: View {
     let avatarPath: String?
     var size: CGFloat = 44
 
-    init(name: String?, avatarPath: String?, size: CGFloat = 44) {
-        self.name = name
-        self.avatarPath = avatarPath
-        self.size = size
-    }
-
     var body: some View {
         Group {
             if let avatarPath {
@@ -185,20 +174,5 @@ struct UserAvatar: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
-    }
-}
-
-/// A [SocialUser]'s avatar: their photo, or their initials.
-struct Avatar: View {
-    let user: SocialUser?
-    var size: CGFloat = 44
-
-    init(user: SocialUser?, size: CGFloat = 44) {
-        self.user = user
-        self.size = size
-    }
-
-    var body: some View {
-        UserAvatar(name: user?.name, avatarPath: user?.avatarUrl, size: size)
     }
 }

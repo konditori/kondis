@@ -1,35 +1,5 @@
 import Foundation
 
-/// What the settings screen shows about the server, as the Android client's SettingsUiState.
-public struct SettingsUiState: Hashable, Sendable {
-    public var serverUrl: String
-    public var accessToken: String?
-    public var accountId: String?
-    public var serverUrlDraft: String
-    public var checking: Bool
-    public var message: SettingsMessage?
-
-    public init(
-        serverUrl: String = "",
-        accessToken: String? = nil,
-        accountId: String? = nil,
-        serverUrlDraft: String? = nil,
-        checking: Bool = false,
-        message: SettingsMessage? = nil
-    ) {
-        self.serverUrl = serverUrl
-        self.accessToken = accessToken
-        self.accountId = accountId
-        self.serverUrlDraft = serverUrlDraft ?? serverUrl
-        self.checking = checking
-        self.message = message
-    }
-
-    /// A session (or a remembered account) ties the app to its server: the address is fixed until sign-out,
-    /// since a different server ends the session.
-    public var serverActive: Bool { accessToken != nil || accountId != nil }
-}
-
 /// The outcome of testing the connection.
 public enum SettingsMessage: Hashable, Sendable {
     case connected

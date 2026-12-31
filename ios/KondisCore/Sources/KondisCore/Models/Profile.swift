@@ -8,15 +8,6 @@ public struct ActivityMonthTotal: Codable, Hashable, Sendable {
     public var distance: Double
     public var movingTime: Int64
     public var volumeKg: Double
-
-    public init(month: String, sport: String, count: Int, distance: Double, movingTime: Int64, volumeKg: Double) {
-        self.month = month
-        self.sport = sport
-        self.count = count
-        self.distance = distance
-        self.movingTime = movingTime
-        self.volumeKg = volumeKg
-    }
 }
 
 public struct ActivityTotals: Codable, Hashable, Sendable {
@@ -71,7 +62,6 @@ public struct ProfileLift: Codable, Hashable, Sendable {
     public var exercise: ProfileExercise
     public var e1rm: ProfileLiftMark?
     public var heaviest: ProfileLiftMark?
-    public var lastTrainedAt: String?
 }
 
 public struct ProfileRecords: Codable, Hashable, Sendable {
@@ -104,17 +94,10 @@ public struct MonthTotals: Hashable, Sendable {
     public var distance: Double
     public var movingTime: Int64
     public var volumeKg: Double
-
-    public init(count: Int, distance: Double, movingTime: Int64, volumeKg: Double) {
-        self.count = count
-        self.distance = distance
-        self.movingTime = movingTime
-        self.volumeKg = volumeKg
-    }
 }
 
 /// A calendar month, as the totals endpoint names it ("2026-03").
-public struct YearMonth: Hashable, Comparable, Sendable, CustomStringConvertible {
+public struct YearMonth: Hashable, Comparable, Sendable {
     public var year: Int
     public var month: Int
 
@@ -130,12 +113,6 @@ public struct YearMonth: Hashable, Comparable, Sendable, CustomStringConvertible
         else { return nil }
         self.init(year: year, month: month)
     }
-
-    public init(_ components: DateComponents) {
-        self.init(year: components.year ?? 0, month: components.month ?? 1)
-    }
-
-    public var description: String { String(format: "%04d-%02d", year, month) }
 
     public static func < (lhs: YearMonth, rhs: YearMonth) -> Bool {
         (lhs.year, lhs.month) < (rhs.year, rhs.month)
@@ -154,9 +131,6 @@ public struct LocalDateTime: Hashable, Sendable {
     public var year: Int
     public var month: Int
     public var day: Int
-    public var hour: Int
-    public var minute: Int
-    public var second: Int
 
     public var yearMonth: YearMonth { YearMonth(year: year, month: month) }
 }
@@ -169,11 +143,8 @@ extension Activity {
         let zone = timezoneOffsetMinutes.flatMap { TimeZone(secondsFromGMT: $0 * 60) } ?? fallbackZone
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
-        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: instant)
-        return LocalDateTime(
-            year: c.year ?? 0, month: c.month ?? 1, day: c.day ?? 1,
-            hour: c.hour ?? 0, minute: c.minute ?? 0, second: c.second ?? 0
-        )
+        let c = calendar.dateComponents([.year, .month, .day], from: instant)
+        return LocalDateTime(year: c.year ?? 0, month: c.month ?? 1, day: c.day ?? 1)
     }
 }
 

@@ -12,7 +12,6 @@ struct ProgressChart: View {
     let points: [ProgressPoint]
     let formatValue: (Double) -> String
     let formatTick: (Double) -> String
-    let formatDate: (Date) -> String
     var higherIsBetter = true
     /// Values are times in seconds, so the axis steps by whole minutes.
     var durations = false
@@ -28,14 +27,13 @@ struct ProgressChart: View {
                     points: points, higherIsBetter: higherIsBetter, durations: durations, formatTick: formatTick
                 ),
                 formatValue: formatValue,
-                formatDate: formatDate,
                 link: link,
                 opensOn: opensOn.map { min(max($0, 0), points.count - 1) }
             )
             // Other points start over: the latest or `opensOn` selected, and scrolled to.
             .id(points)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(points.map { "\(formatDate($0.at)): \(formatValue($0.value))" }.joined(separator: ", "))
+            .accessibilityLabel(points.map { "\(formatDate($0.at, template: "yMMMd")): \(formatValue($0.value))" }.joined(separator: ", "))
         }
     }
 }
@@ -135,7 +133,6 @@ private struct ProgressChartLayout {
 private struct ProgressChartContent: View {
     let layout: ProgressChartLayout
     let formatValue: (Double) -> String
-    let formatDate: (Date) -> String
     let link: ProgressChartLink?
     /// The effort read and centred when the chart opens; nil for the latest, at the end.
     let opensOn: Int?
@@ -158,7 +155,7 @@ private struct ProgressChartContent: View {
                     .font(KondisFont.headlineSmall)
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
-                Text(verbatim: formatDate(points[current].at))
+                Text(verbatim: formatDate(points[current].at, template: "yMMMd"))
                     .font(KondisFont.bodyMedium)
                     .foregroundStyle(Palette.textMuted)
                     .lineLimit(1)
@@ -214,7 +211,8 @@ private struct ProgressChartContent: View {
         let range = ProgressChartMath.visibleRange(
             offset: Double(offset), viewport: Double(viewport), column: column, count: points.count
         )
-        return "\(formatDate(points[range.lowerBound].at)) – \(formatDate(points[range.upperBound].at))"
+        let (first, last) = (points[range.lowerBound].at, points[range.upperBound].at)
+        return "\(formatDate(first, template: "yMMMd")) – \(formatDate(last, template: "yMMMd"))"
     }
 
     private func plot(viewport: CGFloat, selected: Int) -> some View {

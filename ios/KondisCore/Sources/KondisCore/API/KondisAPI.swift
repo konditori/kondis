@@ -22,12 +22,6 @@ public struct MultipartFile: Sendable {
     }
 }
 
-/// No response body to read.
-public struct EmptyResponse: Decodable, Sendable {
-    public init() {}
-    public init(from _: Decoder) throws {}
-}
-
 /// The Kondis REST API at one server, with the credentials of the signed-in session.
 ///
 /// The Kondis token goes in `X-Kondis-Authorization`, so it never collides with a perimeter gateway's own
@@ -37,7 +31,7 @@ public struct KondisAPI: Sendable {
     public let root: String
     public let accessToken: String?
     public let externalAccessToken: String?
-    public let transport: HTTPTransport
+    public private(set) var transport: HTTPTransport
     private let apiBase: URL
 
     public init(
@@ -51,6 +45,13 @@ public struct KondisAPI: Sendable {
         self.externalAccessToken = externalAccessToken
         self.transport = transport
         apiBase = try ServerURL.apiBase(root)
+    }
+
+    /// The same server and session over another [transport].
+    public func with(transport: HTTPTransport) -> KondisAPI {
+        var copy = self
+        copy.transport = transport
+        return copy
     }
 
     public static func authHeaders(accessToken: String?, externalAccessToken: String?) -> [String: String] {
@@ -124,8 +125,7 @@ public struct KondisAPI: Sendable {
     public func call<Response: Decodable>(
         _ method: HTTPMethod,
         _ path: String,
-        query: [(String, String?)] = [],
-        as _: Response.Type = Response.self
+        query: [(String, String?)] = []
     ) async throws -> Response {
         let data = try await perform(request(method, url: url(path, query: query)))
         return try decode(Response.self, data)
@@ -135,8 +135,7 @@ public struct KondisAPI: Sendable {
         _ method: HTTPMethod,
         _ path: String,
         query: [(String, String?)] = [],
-        body: some Encodable,
-        as _: Response.Type = Response.self
+        body: some Encodable
     ) async throws -> Response {
         let encoded = try KondisJSON.encoder().encode(body)
         let data = try await perform(request(method, url: url(path, query: query), body: encoded))
@@ -150,8 +149,7 @@ public struct KondisAPI: Sendable {
         query: [(String, String?)] = [],
         rawBody: Data,
         contentType: String,
-        onBodySent: @escaping @Sendable (Int64) -> Void = { _ in },
-        as _: Response.Type = Response.self
+        onBodySent: @escaping @Sendable (Int64) -> Void = { _ in }
     ) async throws -> Response {
         let data = try await perform(
             request(method, url: url(path, query: query), body: rawBody, contentType: contentType),
@@ -165,17 +163,11 @@ public struct KondisAPI: Sendable {
         _ = try await perform(request(method, url: url(path, query: query)))
     }
 
-    public func send(_ method: HTTPMethod, _ path: String, body: some Encodable) async throws {
-        let encoded = try KondisJSON.encoder().encode(body)
-        _ = try await perform(request(method, url: url(path), body: encoded))
-    }
-
     /// A multipart/form-data POST with one file and any text [fields].
     public func upload<Response: Decodable>(
         _ path: String,
         file: MultipartFile,
-        fields: [String: String] = [:],
-        as _: Response.Type = Response.self
+        fields: [String: String] = [:]
     ) async throws -> Response {
         let boundary = "kondis-\(UUID().uuidString)"
         let body = Self.multipartBody(boundary: boundary, file: file, fields: fields)
@@ -190,8 +182,7 @@ public struct KondisAPI: Sendable {
     public func uploadRaw<Response: Decodable>(
         _ path: String,
         file: MultipartFile,
-        query: [(String, String?)] = [],
-        as _: Response.Type = Response.self
+        query: [(String, String?)] = []
     ) async throws -> Response {
         let data = try await perform(
             request(.post, url: url(path, query: query), body: file.data, contentType: file.mimeType)
@@ -224,7 +215,6 @@ public struct KondisAPI: Sendable {
     }
 
     private func decode<Response: Decodable>(_: Response.Type, _ data: Data) throws -> Response {
-        if Response.self == EmptyResponse.self { return EmptyResponse() as! Response }
         return try KondisJSON.decoder().decode(Response.self, from: data)
     }
 }

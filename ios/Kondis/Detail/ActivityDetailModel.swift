@@ -215,8 +215,8 @@ final class ActivityDetailModel {
         }
     }
 
-    /// Saves the editor's changes; false when they did not save, so the editor stays open.
-    /// Saves the editor: the activity's fields, then the photos the athlete removed or moved.
+    /// Saves the editor's fields, then the photos the athlete removed or moved; false when that failed, so the
+    /// editor stays open.
     func update(_ update: ActivityUpdate, photos: PhotoChanges = PhotoChanges()) async -> Bool {
         saving = true
         mutationError = nil

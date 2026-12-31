@@ -18,9 +18,6 @@ public enum RecordSports {
         "wheelchair", "windsurf", "workout", "yoga", "other",
     ]
 
-    /// Rides show speed instead of pace.
-    public static func isRide(_ sport: String) -> Bool { ActivityDetailRules.isCycling(sport) }
-
     /// Sports where the athlete is carried along (wheels, a hull, a board), which location services
     /// track as vehicular movement rather than on foot.
     public static func isVehicular(_ sport: String) -> Bool {
@@ -29,21 +26,5 @@ public enum RecordSports {
             "kitesurf", "stand_up_paddling", "surfing", "skateboard", "inline_skate", "roller_ski",
         ]
         return sport.contains("ride") || vehicular.contains(sport)
-    }
-
-    /// The popular sports and the rest (sorted by label) whose label contains [query], ignoring case.
-    public static func search(
-        _ query: String,
-        label: (String) -> String = { sportLabel($0) }
-    ) -> (common: [String], more: [String]) {
-        let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        func matches(_ sport: String) -> Bool {
-            normalized.isEmpty || label(sport).range(of: normalized, options: [.caseInsensitive]) != nil
-        }
-        let commonSet = Set(common)
-        let more = all
-            .filter { !commonSet.contains($0) && matches($0) }
-            .sorted { label($0) < label($1) }
-        return (common.filter(matches), more)
     }
 }

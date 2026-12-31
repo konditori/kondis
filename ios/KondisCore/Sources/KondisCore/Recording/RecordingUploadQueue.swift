@@ -94,14 +94,9 @@ public actor RecordingUploadQueue {
 
     /// The queue in Application Support: `Kondis/recordings/*.gpx` and `Kondis/recording-queue.json`.
     public init(onFailure: @escaping @Sendable (String, Error) -> Void = { _, _ in }) {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        self.init(
-            directory: base.appendingPathComponent("Kondis", isDirectory: true)
-                .appendingPathComponent("recordings", isDirectory: true),
-            store: JSONFileStore(name: "recording-queue"),
-            onFailure: onFailure
-        )
+        let store = JSONFileStore<[QueuedRecording]>(name: "recording-queue")
+        let directory = store.url.deletingLastPathComponent().appendingPathComponent("recordings", isDirectory: true)
+        self.init(directory: directory, store: store, onFailure: onFailure)
     }
 
     public nonisolated func fileURL(_ fileName: String) -> URL {

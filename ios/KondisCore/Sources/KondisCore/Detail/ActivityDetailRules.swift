@@ -47,17 +47,10 @@ public enum ActivityDetailRules {
         uploadableImageExtensions.contains(fileExtension.lowercased())
     }
 
-    /// A tag the editor offers, with the translation key of its label.
-    public struct EditableTag: Hashable, Sendable, Identifiable {
-        public var tag: String
-        public var key: String
-        public var id: String { tag }
-    }
-
     /// The tags the editor offers.
-    public static let editableTags: [EditableTag] = [
+    public static let editableTags = [
         "race", "commute", "workout", "recovery", "with_kid", "with_pet", "competition", "for_a_cause",
-    ].map { EditableTag(tag: $0, key: $0) }
+    ]
 
     /// [tags] with [tag] added, or removed when it is already there. The order the user picked them in stays.
     public static func toggled(_ tags: [String], _ tag: String) -> [String] {

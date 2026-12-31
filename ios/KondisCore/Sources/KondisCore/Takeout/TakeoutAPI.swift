@@ -47,13 +47,6 @@ public struct TakeoutArchive: Codable, Hashable, Sendable {
     public var size: Int64
     public var received: Int64
     public var chunkSize: Int64
-
-    public init(name: String, size: Int64, received: Int64, chunkSize: Int64) {
-        self.name = name
-        self.size = size
-        self.received = received
-        self.chunkSize = chunkSize
-    }
 }
 
 /// An activity of the archive that could not be imported.
@@ -118,11 +111,6 @@ public struct TakeoutImportList: Codable, Hashable, Sendable {
 public struct TakeoutImportCreateRequest: Codable, Hashable, Sendable {
     public var name: String
     public var size: Int64
-
-    public init(name: String, size: Int64) {
-        self.name = name
-        self.size = size
-    }
 }
 
 /// The part of `GET capabilities` the app reads: the largest takeout archive the server accepts, which an older
@@ -136,11 +124,6 @@ public struct UploadCapabilitiesResponse: Decodable, Hashable, Sendable {
     private enum UploadsKeys: String, CodingKey { case limits, video }
     private enum LimitsKeys: String, CodingKey { case takeoutArchiveBytes }
 
-    public init(takeoutArchiveBytes: Int64?, video: VideoUploadCapabilities? = nil) {
-        self.takeoutArchiveBytes = takeoutArchiveBytes
-        self.video = video
-    }
-
     public init(from decoder: Decoder) throws {
         let root = try decoder.container(keyedBy: RootKeys.self)
         let uploads = try? root.nestedContainer(keyedBy: UploadsKeys.self, forKey: .uploads)
@@ -149,9 +132,6 @@ public struct UploadCapabilitiesResponse: Decodable, Hashable, Sendable {
         // A video section this app cannot read counts as none, so photos still upload.
         video = (try? uploads?.decodeIfPresent(VideoUploadCapabilities.self, forKey: .video)) ?? nil
     }
-
-    /// Whether the server takes videos: an older server says nothing and takes none.
-    public var acceptsVideos: Bool { video?.enabled == true }
 }
 
 extension KondisAPI {
@@ -235,48 +215,36 @@ public final class TakeoutFileReader: @unchecked Sendable {
     }
 }
 
-/// What happens while an archive uploads.
-public enum TakeoutUploadEvent: Hashable, Sendable {
-    /// The server answered with the import's state.
-    case updated(TakeoutImport)
-    /// Bytes of the archive sent so far, counting the piece on its way.
+/// What happens while a file uploads: [State] is what the server says about the upload.
+public enum ChunkUploadEvent<State: Hashable & Sendable>: Hashable, Sendable {
+    /// The server answered with the upload's state.
+    case updated(State)
+    /// Bytes of the file sent so far, counting the piece on its way.
     case sent(Int64)
-    /// A piece failed to arrive and goes again after [delay] seconds.
+    /// A request failed and goes again after [delay] seconds.
     case retrying(delay: TimeInterval, reason: String)
 }
 
-/// Sends an archive to an import in order, one chunk per request, as the contract describes: a network error or
-/// 5xx retries the chunk after a growing pause, and a 409 (or a few failures in a row) asks the server where the
-/// archive stands and continues from there.
+public typealias TakeoutUploadEvent = ChunkUploadEvent<TakeoutImport>
+
+/// Sends an archive to an import in order, one chunk per request: see [uploadInChunks].
 public struct TakeoutUploader: Sendable {
     /// The endpoints the import belongs to.
     public var source: TakeoutSource
     /// The API with the session's current credentials, asked for before each request: a gateway token may
     /// expire during an upload that takes hours.
     public var api: @Sendable () async throws -> KondisAPI
-    /// Failures in a row after which the server is asked how much it has.
-    public var failuresBeforeRefresh: Int
-    /// 409s in a row after which the upload gives up: the server and the client disagree for good.
-    public var maxConflicts: Int
-    /// Firewall refusals of one chunk after which the upload gives up: the same bytes keep matching a rule.
-    public var maxFirewallBlocks: Int
     public var sleep: @Sendable (TimeInterval) async throws -> Void
 
     public init(
         source: TakeoutSource,
         api: @escaping @Sendable () async throws -> KondisAPI,
-        failuresBeforeRefresh: Int = 3,
-        maxConflicts: Int = 5,
-        maxFirewallBlocks: Int = 3,
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { seconds in
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
     ) {
         self.source = source
         self.api = api
-        self.failuresBeforeRefresh = failuresBeforeRefresh
-        self.maxConflicts = maxConflicts
-        self.maxFirewallBlocks = maxFirewallBlocks
         self.sleep = sleep
     }
 
@@ -287,52 +255,80 @@ public struct TakeoutUploader: Sendable {
         read: @escaping @Sendable (Range<Int64>) throws -> Data,
         onEvent: @escaping @Sendable (TakeoutUploadEvent) async -> Void
     ) async throws -> TakeoutImport {
-        var current = start
-        var failures = 0
-        var conflicts = 0
-        var blocks = 0
-        var refresh = false
-        while true {
-            try Task.checkCancellation()
-            do {
-                if refresh {
-                    current = try await api().takeoutImport(source, id: current.importId)
-                    refresh = false
-                    await onEvent(.updated(current))
-                }
-                guard let archive = current.archive else { throw KondisError("The server did not describe the archive") }
-                guard current.status == .receiving, archive.received < archive.size else { return current }
-                let range = takeoutChunkRange(offset: archive.received, size: archive.size, chunkSize: archive.chunkSize)
-                let data = try read(range)
-                let offset = range.lowerBound
-                let length = Int64(data.count)
-                current = try await api().uploadTakeoutChunk(source, id: current.importId, offset: offset, data: data) { sent in
-                    Task { await onEvent(.sent(offset + min(sent, length))) }
-                }
-                failures = 0
-                conflicts = 0
-                blocks = 0
+        try await uploadInChunks(start, read: read, sleep: sleep, onEvent: onEvent) { item in
+            guard let archive = item.archive else { throw KondisError("The server did not describe the archive") }
+            guard item.status == .receiving, archive.received < archive.size else { return nil }
+            return takeoutChunkRange(offset: archive.received, size: archive.size, chunkSize: archive.chunkSize)
+        } refresh: { item in
+            try await api().takeoutImport(source, id: item.importId)
+        } send: { item, offset, data, onBodySent in
+            try await api().uploadTakeoutChunk(source, id: item.importId, offset: offset, data: data, onBodySent: onBodySent)
+        }
+    }
+}
+
+/// Sends the chunks the server does not have yet, one per request: [nextChunk] is the range that goes next, or nil
+/// once the server wants no more, and [read] returns its bytes. A network error or 5xx retries after a growing
+/// pause, and a 409 (or a few failures in a row) asks the server, with [refresh], where the upload stands and
+/// continues from there. Returns the server's last answer.
+func uploadInChunks<State: Hashable & Sendable>(
+    _ start: State,
+    read: (Range<Int64>) throws -> Data,
+    sleep: (TimeInterval) async throws -> Void,
+    onEvent: @escaping @Sendable (ChunkUploadEvent<State>) async -> Void,
+    nextChunk: (State) throws -> Range<Int64>?,
+    refresh: (State) async throws -> State,
+    send: (State, _ offset: Int64, Data, _ onBodySent: @escaping @Sendable (Int64) -> Void) async throws -> State
+) async throws -> State {
+    /// Failures in a row after which the server is asked how much it has.
+    let failuresBeforeRefresh = 3
+    /// 409s in a row after which the upload gives up: the server and the client disagree for good.
+    let maxConflicts = 5
+    /// Firewall refusals of one chunk after which the upload gives up: the same bytes keep matching a rule.
+    let maxFirewallBlocks = 3
+    var current = start
+    var failures = 0
+    var conflicts = 0
+    var blocks = 0
+    var mustRefresh = false
+    while true {
+        try Task.checkCancellation()
+        do {
+            if mustRefresh {
+                current = try await refresh(current)
+                mustRefresh = false
                 await onEvent(.updated(current))
-            } catch {
-                if isCancellation(error) { throw error }
-                if isHTTPStatus(error, [409]) {
-                    conflicts += 1
-                    if conflicts > maxConflicts { throw error }
-                    refresh = true
-                    continue
-                }
-                if let block = takeoutFirewallBlock(error) {
-                    blocks += 1
-                    if blocks >= maxFirewallBlocks { throw block }
-                } else if !takeoutErrorIsTransient(error) {
-                    throw error
-                }
-                failures += 1
-                let delay = takeoutRetryDelay(attempt: failures)
-                await onEvent(.retrying(delay: delay, reason: errorReason(error)))
-                try await sleep(delay)
-                if failures >= failuresBeforeRefresh { refresh = true }
             }
+            guard let range = try nextChunk(current) else { return current }
+            let data = try read(range)
+            let offset = range.lowerBound
+            let length = Int64(data.count)
+            current = try await send(current, offset, data) { sent in
+                Task { await onEvent(.sent(offset + min(sent, length))) }
+            }
+            failures = 0
+            conflicts = 0
+            blocks = 0
+            await onEvent(.updated(current))
+        } catch {
+            if isCancellation(error) { throw error }
+            if isHTTPStatus(error, [409]) {
+                conflicts += 1
+                if conflicts > maxConflicts { throw error }
+                mustRefresh = true
+                continue
+            }
+            if let block = takeoutFirewallBlock(error) {
+                blocks += 1
+                if blocks >= maxFirewallBlocks { throw block }
+            } else if !takeoutErrorIsTransient(error) {
+                throw error
+            }
+            failures += 1
+            let delay = takeoutRetryDelay(attempt: failures)
+            await onEvent(.retrying(delay: delay, reason: errorReason(error)))
+            try await sleep(delay)
+            if failures >= failuresBeforeRefresh { mustRefresh = true }
         }
     }
 }
@@ -348,8 +344,6 @@ public func takeoutChunkRange(offset: Int64, size: Int64, chunkSize: Int64) -> R
 /// the rule that fired.
 public struct TakeoutFirewallBlock: Error, LocalizedError, Hashable, Sendable {
     public var ray: String?
-
-    public init(ray: String?) { self.ray = ray }
 
     public var errorDescription: String? { ray.map { "Cloudflare Ray ID \($0)" } ?? "Blocked by a firewall" }
 }

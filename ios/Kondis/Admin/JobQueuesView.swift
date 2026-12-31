@@ -211,8 +211,7 @@ private struct QueueCard: View {
             }
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: Radius.panel).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: Radius.panel).stroke(Palette.border, lineWidth: 1))
+        .kondisPanelBackground()
         .accessibilityIdentifier("job-queue-\(queue.rawValue)")
     }
 
@@ -284,7 +283,7 @@ private struct JobHistoryCard: View {
             }
             Hairline()
             HStack(spacing: 10) {
-                Text(verbatim: jobQueueLabelKey(job.queue).map { tr($0) } ?? job.queue)
+                Text(verbatim: JobQueue(rawValue: job.queue).map { tr($0.labelKey) } ?? job.queue)
                     .font(KondisFont.bodyMedium)
                     .foregroundStyle(Palette.textMuted)
                     .lineLimit(1)
@@ -305,8 +304,7 @@ private struct JobHistoryCard: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: Radius.panel).fill(Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: Radius.panel).stroke(Palette.border, lineWidth: 1))
+        .kondisPanelBackground()
     }
 }
 

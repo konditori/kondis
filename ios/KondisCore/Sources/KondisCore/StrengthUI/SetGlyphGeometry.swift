@@ -28,22 +28,13 @@ public struct SetGlyphPlate: Hashable, Sendable {
     public var width: Double
     public var height: Double
     public var weightKg: Double
-
-    public init(x: Double, width: Double, height: Double, weightKg: Double) {
-        self.x = x
-        self.width = width
-        self.height = height
-        self.weightKg = weightKg
-    }
 }
 
 /// The parts of a bar the plate drawing shows, in millimetres, from the IWF bar drawing. The 15 kg women's
-/// bar (or a 35 lb one) has a shorter sleeve and a thinner shaft than the 20 kg men's bar; the collar is the
-/// same.
+/// bar (or a 35 lb one) has a shorter sleeve than the 20 kg men's bar; the collar is the same.
 public struct BarbellSpec: Hashable, Sendable {
     public var sleeveLength: Double
     public var sleeveDiameter: Double
-    public var shaftDiameter: Double
     public var collarWidth: Double
     public var collarDiameter: Double
 
@@ -51,7 +42,6 @@ public struct BarbellSpec: Hashable, Sendable {
         let women = barKg < 17
         sleeveLength = women ? 320 : 415
         sleeveDiameter = 50
-        shaftDiameter = women ? 25 : 28
         collarWidth = 30
         collarDiameter = 110
     }
@@ -108,10 +98,11 @@ public enum SetGlyphGeometry {
                 var plates: [SetGlyphPlate] = []
                 for plate in load.perSide {
                     let looks = plateLooks(plate.weightKg, unit: unit)
-                    let shape = plateShape(looks)
+                    let width = PlateStackGeometry.plateWidth(looks)
+                    let height = PlateStackGeometry.plateDiameter(looks)
                     for _ in 0 ..< plate.count {
-                        plates.append(SetGlyphPlate(x: x, width: shape.width, height: shape.height, weightKg: looks))
-                        x += shape.width + gap
+                        plates.append(SetGlyphPlate(x: x, width: width, height: height, weightKg: looks))
+                        x += width + gap
                     }
                 }
                 // The whole sleeve, so every set of a lift is drawn on the same bar; a load too wide for it
@@ -129,16 +120,6 @@ public enum SetGlyphGeometry {
         return lbPlateLooks[grams(weight)] ?? weight * KG_PER_LB
     }
 
-    /// A plate's diameter (height) and thickness (width) in millimetres. Plates of 10 kg and up are full
-    /// size, 450 mm.
-    public static func plateShape(_ weightKg: Double) -> (height: Double, width: Double) {
-        if weightKg >= 10 { return (450, weightKg >= 20 ? 68 : 54) }
-        if weightKg >= 5 { return (280, 44) }
-        if weightKg >= 2.5 { return (225, 34) }
-        if weightKg >= 1.25 { return (180, 29) }
-        return (150, 24)
-    }
-
     /// Competition plate colours (IWF). Small change plates are steel.
     public static func plateColours(_ weightKg: Double) -> PlateColours {
         if weightKg >= 25 { return PlateColours(fill: 0xC8312B, edge: 0x8E1F1A) }
@@ -152,8 +133,6 @@ public enum SetGlyphGeometry {
 
     /// Whether [weightKg] is the black change plate, whose rim needs lightening on a dark card.
     public static func isBlackPlate(_ weightKg: Double) -> Bool { weightKg >= 2.5 && weightKg < 5 }
-
-    static func grams(_ kg: Double) -> Int { Int((kg * 1000).rounded()) }
 }
 
 /// Sets done at one weight, with their reps, drawn as one plate drawing over a caption such as "3×5".
@@ -161,19 +140,14 @@ public struct SetRun: Hashable, Sendable {
     public var weightKg: Double
     public var reps: [Int]
 
-    public init(weightKg: Double, reps: [Int]) {
-        self.weightKg = weightKg
-        self.reps = reps
-    }
-
     /// The sets at the heaviest weight in [sets], wherever they fell, so lighter sets on the way up or back down
     /// don't crowd a lift's tile: 3 × 5 at 75 kg is one drawing.
     public static func heaviest(_ sets: [(weightKg: Double?, reps: Int)]) -> SetRun {
         let heaviest = sets.map { $0.weightKg ?? 0 }.max() ?? 0
-        let grams = SetGlyphGeometry.grams(heaviest)
+        let heaviestGrams = grams(heaviest)
         return SetRun(
             weightKg: heaviest,
-            reps: sets.filter { SetGlyphGeometry.grams($0.weightKg ?? 0) == grams }.map(\.reps)
+            reps: sets.filter { grams($0.weightKg ?? 0) == heaviestGrams }.map(\.reps)
         )
     }
 

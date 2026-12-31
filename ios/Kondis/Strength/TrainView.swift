@@ -27,10 +27,10 @@ struct TrainView: View {
                 TrainHome(
                     snapshot: snapshot,
                     busy: model.busy,
-                    error: StrengthUI.error(model),
+                    error: model.error,
                     onBack: onBack
                 ) { routineId, repeatId in
-                    StrengthUI.start(model, routineId: routineId, repeatId: repeatId)
+                    model.start(routineId: routineId, repeatId: repeatId)
                 }
             }
         }
@@ -83,7 +83,6 @@ struct TrainHome: View {
             }
             .padding(16)
         }
-        .background(Palette.page.ignoresSafeArea())
         .navigationTitle(tr("record_strength"))
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -156,12 +155,12 @@ struct ActiveStrengthView: View {
             .sheet(isPresented: $picker) {
                 StrengthPicker(exercises: catalog.exercises, onClose: { picker = false }) { exercise, copy in
                     picker = false
-                    StrengthUI.addExercise(model, id: exercise.id, copy: copy)
+                    model.addExercise(id: exercise.id, copy: copy)
                 }
             }
             .sheet(isPresented: $finish) {
                 StrengthFinishView(model: model, onClose: { finish = false }) { name, notes, checkIn, complete in
-                    StrengthUI.finish(model, name: name, notes: notes, checkIn: checkIn, complete: complete) { id in
+                    model.finish(name: name, notes: notes, checkIn: checkIn, complete: complete) { id in
                         finish = false
                         onActivity(id)
                     }
@@ -172,7 +171,7 @@ struct ActiveStrengthView: View {
                 RestTimeSheet(
                     initial: remaining > 0 ? remaining : preferences.defaultRestSeconds,
                     onClose: { restSettings = false },
-                    onSet: { StrengthUI.rest(model, $0) }
+                    onSet: { model.rest($0) }
                 )
             }
             // The calculator opens once the options sheet is gone; one sheet cannot open while another closes.
@@ -200,7 +199,7 @@ struct ActiveStrengthView: View {
                 }
             }
             .confirmationDialog(tr("strength_discard"), isPresented: $discard, titleVisibility: .visible) {
-                Button(tr("strength_discard"), role: .destructive) { StrengthUI.discard(model) }
+                Button(tr("strength_discard"), role: .destructive) { model.discard() }
                 Button(tr("close"), role: .cancel) {}
             } message: {
                 Text(tr("strength_discard_confirm"))
@@ -211,40 +210,39 @@ struct ActiveStrengthView: View {
             .onChange(of: preferences.keepScreenOn) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
             .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
             // Where the workout is done, from one fix; again after a relaunch when it is still missing.
-            .task(id: workout.id) { await StrengthUI.locate(model, workoutId: workout.id) }
+            .task(id: workout.id) { await model.locate(workoutId: workout.id) }
     }
 
     @ViewBuilder
     private var content: some View {
         if let pausedAt = workout.pausedAt {
             VStack(spacing: 12) {
-                if let error = StrengthUI.error(model) { ActionErrorText(error: error).padding(.horizontal, 16) }
+                if let error = model.error { ActionErrorText(error: error).padding(.horizontal, 16) }
                 Spacer()
                 Text(tr("paused")).font(KondisFont.headlineMedium)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let since = KondisDate.parse(pausedAt).map { context.date.timeIntervalSince($0) } ?? 0
-                    Text(verbatim: StrengthUI.clock(Int(since)))
+                    Text(verbatim: clock(Int(since)))
                         .font(KondisFont.titleLarge)
                         .monospacedDigit()
                 }
-                Button(tr("strength_resume_clock")) { StrengthUI.pause(model, false) }
+                Button(tr("strength_resume_clock")) { model.pause(false) }
                     .buttonStyle(.kondis)
                     .fixedSize()
                     .accessibilityIdentifier("strength-resume")
                 Spacer()
             }
             .frame(maxWidth: .infinity)
-            .background(Palette.page.ignoresSafeArea())
         } else {
             workoutList
         }
     }
 
     private var workoutList: some View {
-        let records = StrengthUI.records(document)
+        let records = localRecords(document)
         return ScrollViewReader { proxy in
             List {
-                if let error = StrengthUI.error(model) {
+                if let error = model.error {
                     ActionErrorText(error: error)
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -257,12 +255,12 @@ struct ActiveStrengthView: View {
                         editing: editing(block),
                         onEdit: { set, field in edit(block, set, field) },
                         onCheck: { set in
-                            if let missing = StrengthUI.toggle(model, block, set) { edit(block, set, missing) }
+                            if let missing = model.toggle(block, set) { edit(block, set, missing) }
                         },
                         onSetMenu: { set in setMenu = SetMenu(blockId: block.id, setId: set.id) },
                         onExerciseMenu: { exerciseMenu = ExerciseMenu(blockId: block.id) },
-                        onAddSet: { kind in StrengthUI.addSet(model, block, kind: kind) },
-                        onDeleteSet: { set in StrengthUI.removeSet(model, set.id) }
+                        onAddSet: { kind in model.addSet(block, kind: kind) },
+                        onDeleteSet: { set in model.removeSet(set.id) }
                     )
                 }
                 Section {
@@ -280,7 +278,6 @@ struct ActiveStrengthView: View {
             .listStyle(.insetGrouped)
             .listSectionSpacing(10)
             .scrollContentBackground(.hidden)
-            .background(Palette.page.ignoresSafeArea())
             .scrollDismissesKeyboard(.never)
             // The keypad takes the bottom of the screen, so the row being edited scrolls up to sit just above
             // it (and above the rest bar), as StrengthLog keeps the line you type into in view.
@@ -301,10 +298,10 @@ struct ActiveStrengthView: View {
         if !sets.isEmpty {
             let volume = sets.reduce(0.0) { $0 + ($1.weightKg ?? 0) * Double($1.reps ?? 0) }
             // A workout in one unit totals in it; mixed units total in the lifter's own.
-            let unit = StrengthUI.sharedUnit(sets.filter { $0.weightKg != nil }.map(\.enteredUnit)) ?? units.weightUnit
+            let unit = sharedUnit(sets.filter { $0.weightKg != nil }.map(\.enteredUnit)) ?? units.weightUnit
             Text(
                 verbatim: "\(tr("strength_sets_count", sets.count)) · \(tr("strength_volume")) "
-                    + StrengthUI.weightIn(volume, unit)
+                    + weightIn(volume, unit)
             )
             .font(KondisFont.bodyMedium)
             .foregroundStyle(Palette.textMuted)
@@ -327,7 +324,7 @@ struct ActiveStrengthView: View {
                     .font(KondisFont.titleSmall)
                     .lineLimit(1)
                 TimelineView(.periodic(from: .now, by: 0.5)) { context in
-                    Text(verbatim: StrengthUI.clock(StrengthUI.workoutSeconds(workout, now: context.date)))
+                    Text(verbatim: clock(workoutSeconds(workout, now: context.date)))
                         .font(KondisFont.titleMedium)
                         .monospacedDigit()
                 }
@@ -335,14 +332,14 @@ struct ActiveStrengthView: View {
             .accessibilityElement(children: .combine)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { StrengthUI.restTimer(model, !preferences.restTimer) } label: {
+            Button { model.restTimer(!preferences.restTimer) } label: {
                 Image(systemName: "timer")
                     .foregroundStyle(preferences.restTimer ? Palette.accentText : Palette.textMuted)
             }
             .accessibilityLabel(tr("strength_rest_timer"))
             .accessibilityAddTraits(preferences.restTimer ? .isSelected : [])
             .accessibilityIdentifier("strength-rest-timer")
-            Button { StrengthUI.pause(model, workout.pausedAt == nil) } label: {
+            Button { model.pause(workout.pausedAt == nil) } label: {
                 Image(systemName: workout.pausedAt == nil ? "pause" : "play")
             }
             .accessibilityLabel(tr(workout.pausedAt == nil ? "strength_pause" : "strength_resume_clock"))
@@ -392,11 +389,11 @@ struct ActiveStrengthView: View {
         // The rest timer is opt in: its bar shows when the timer is on, or while a rest set elsewhere runs.
         if preferences.restTimer || remaining > 0 {
             HStack(spacing: 0) {
-                Button(tr("strength_rest_restart")) { StrengthUI.rest(model, preferences.defaultRestSeconds) }
+                Button(tr("strength_rest_restart")) { model.rest(preferences.defaultRestSeconds) }
                     .buttonStyle(.strengthText)
                 Button { restSettings = true } label: {
                     VStack(spacing: 2) {
-                        Text(verbatim: StrengthUI.clock(remaining > 0 ? remaining : preferences.defaultRestSeconds))
+                        Text(verbatim: clock(remaining > 0 ? remaining : preferences.defaultRestSeconds))
                             .font(KondisFont.titleLarge)
                             .monospacedDigit()
                             .foregroundStyle(Palette.text)
@@ -411,11 +408,11 @@ struct ActiveStrengthView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tr("strength_rest_edit"))
-                .accessibilityValue(StrengthUI.clock(remaining > 0 ? remaining : preferences.defaultRestSeconds))
+                .accessibilityValue(clock(remaining > 0 ? remaining : preferences.defaultRestSeconds))
                 .accessibilityIdentifier("strength-rest-clock")
                 let restAgain = remaining > 0 ? 0 : preferences.defaultRestSeconds
                 Button(tr(remaining > 0 ? "strength_rest_stop" : "strength_rest_start")) {
-                    StrengthUI.rest(model, restAgain)
+                    model.rest(restAgain)
                 }
                 .buttonStyle(.strengthText)
                 .accessibilityIdentifier("strength-rest-toggle")
@@ -445,7 +442,7 @@ struct ActiveStrengthView: View {
     }
 
     private func save(_ typed: StrengthSet, field: String) {
-        if let entry = workout.withEntry(typed, field: field) { StrengthUI.edit(model, entry.block, entry.set) }
+        if let entry = workout.withEntry(typed, field: field) { model.edit(entry.block, entry.set) }
     }
 }
 
@@ -466,17 +463,17 @@ private struct SetOptionsHost: View {
                 exerciseName: exercise?.name ?? "",
                 title: title(block, set),
                 set: set,
-                stats: StrengthUI.liftStats(document, block, set),
-                openScale: StrengthUI.loggedScale(set, block, exercise),
+                stats: liftStats(document, block, set),
+                openScale: loggedScale(set, in: block, exercise: exercise),
                 showPlates: exercise?.equipment == "barbell",
                 canMoveUp: index > 0,
                 canMoveDown: index < block.sets.count - 1,
-                onChange: { StrengthUI.edit(model, block, $0) },
+                onChange: { model.edit(block, $0) },
                 onPlates: { onPlates(block, set) },
-                onMove: { up in StrengthUI.moveSet(model, block, set, up: up) },
+                onMove: { up in model.moveSet(block, set, up: up) },
                 onDelete: {
                     onClose()
-                    StrengthUI.removeSet(model, set.id)
+                    model.removeSet(set.id)
                 },
                 onClose: onClose
             )
@@ -496,8 +493,7 @@ private struct SetOptionsHost: View {
         }
         var values: [String] = []
         if let kg = set.weightKg {
-            let shown = set.enteredUnit == "lb" ? kg / StrengthUI.kgPerLb : kg
-            values.append("\(StrengthUI.weightText(shown)) \(set.enteredUnit)")
+            values.append(weightIn(kg, set.enteredUnit))
         }
         if let reps = set.reps { values.append(tr("strength_reps_value", String(reps))) }
         return [kind, values.joined(separator: " × ")]
@@ -518,23 +514,23 @@ private struct ExerciseOptionsHost: View {
         if let document, let index = blocks.firstIndex(where: { $0.id == blockId }) {
             let block = blocks[index]
             let exercise = document.context.exercises.first { $0.id == block.exerciseId }
-            let warmups = StrengthUI.warmupPlan(document, block)
+            let warmups = warmupPlan(document, block)
             ExerciseOptionsSheet(
                 exerciseName: exercise?.name ?? "",
                 block: block,
-                warmupLabel: warmups.map { tr("strength_warmups_to", StrengthUI.weightWith($0.working, $0.unit)) },
+                warmupLabel: warmups.map { tr("strength_warmups_to", weightWith($0.working, $0.unit)) },
                 onWarmUp: {
                     onClose()
-                    StrengthUI.warmUp(model, block)
+                    model.warmUp(block)
                 },
                 defaultRestSeconds: exercise?.preference?.restSeconds ?? document.context.preferences.defaultRestSeconds,
                 canMoveUp: index > 0,
                 canMoveDown: index < blocks.count - 1,
-                onChange: { StrengthUI.editExercise(model, $0) },
-                onMove: { up in StrengthUI.moveExercise(model, block, up: up) },
+                onChange: { model.editExercise($0) },
+                onMove: { up in model.moveExercise(block, up: up) },
                 onRemove: {
                     onClose()
-                    StrengthUI.removeExercise(model, block.id)
+                    model.removeExercise(block.id)
                 },
                 onClose: onClose
             )
