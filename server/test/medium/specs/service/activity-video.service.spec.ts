@@ -18,10 +18,10 @@ import { NodeCryptoRepository } from 'src/repositories/node/node-crypto.reposito
 import { NoopRealtimeRepository } from 'src/repositories/noop-realtime.repository';
 import { PostgresJobRepository } from 'src/repositories/postgres-job.repository';
 import { PostgresTransactionRepository } from 'src/repositories/postgres-transaction.repository';
+import { ActivityImageService } from 'src/services/activity-image.service';
 import { ActivityVideoService } from 'src/services/activity-video.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { StorageService } from 'src/services/storage.service';
-import { WorkerActivityImageService } from 'src/services/worker-activity-image.service';
 import type { KondisDatabase, KondisTransaction } from 'src/types';
 import type { JobItem } from 'src/types/jobs';
 
@@ -122,7 +122,6 @@ describe(ActivityVideoService.name, () => {
             durationMs: 1000,
             width: 720,
             height: 1280,
-            copied: false,
             parts: { video: part, preview: part, thumbnail: part },
           },
         };
@@ -142,7 +141,7 @@ describe(ActivityVideoService.name, () => {
       storageRepository: storage,
     });
     const service = new ActivityVideoService(deps, videos);
-    const images = promiseService(new WorkerActivityImageService(deps));
+    const images = promiseService(new ActivityImageService(deps, {} as never, service));
     const files = new StorageService(deps);
     const runner = promiseService(
       new PostgresJobService(

@@ -115,17 +115,7 @@ const ExercisePreferenceSchema = z.object({
 });
 export type TakeoutExercisePreference = z.output<typeof ExercisePreferenceSchema>;
 
-const GeneralPreferenceSchema = z
-  .object({
-    default_rest_s: z.unknown(),
-    rest_timer: z.unknown(),
-    auto_start_rest: z.unknown(),
-    gyms: z.unknown(),
-    share_live: z.unknown(),
-    keep_screen_on: z.unknown(),
-    e1rm_formula: z.unknown(),
-  })
-  .partial();
+const GeneralPreferenceSchema = z.record(z.string(), z.unknown());
 
 // The takeout's names for the settings, by the name the settings update takes.
 const GENERAL_FIELDS = {

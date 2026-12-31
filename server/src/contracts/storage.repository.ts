@@ -18,15 +18,29 @@ export type StorageListPage = {
   cursor?: string;
 };
 
+const withDot = (extension: string): string => (extension.startsWith('.') ? extension : `.${extension}`);
+
+const shard = (id: string): string => `${id.slice(0, 2)}/${id.slice(2, 4)}`;
+
 export abstract class StorageRepository {
-  abstract buildPath(userId: string, checksum: string, extension: string): string;
-  abstract buildTemporaryPath(extension: string): string;
-  abstract buildUserAvatarPath(userId: string, version: string): string;
-  abstract buildImagePath(
-    imageId: string,
-    variant: 'original' | 'thumbnail' | 'preview' | 'video',
-    extension: string,
-  ): string;
+  protected abstract readonly uuid: () => string;
+
+  buildPath(userId: string, checksum: string, extension: string): string {
+    return `activities/${userId}/${checksum.slice(0, 2)}/${checksum.slice(2, 4)}/${checksum}${withDot(extension)}`;
+  }
+
+  buildTemporaryPath(extension: string): string {
+    return `temporary/${this.uuid()}${withDot(extension)}`;
+  }
+
+  buildUserAvatarPath(userId: string, version: string): string {
+    return `avatars/${shard(userId)}/${userId}.${version}.webp`;
+  }
+
+  buildImagePath(imageId: string, variant: 'original' | 'thumbnail' | 'preview' | 'video', extension: string): string {
+    return `images/${shard(imageId)}/${imageId}/${variant}${withDot(extension)}`;
+  }
+
   abstract copy(sourcePath: string, targetPath: string): Promise<void>;
   abstract delete(relativePath: string): Promise<void>;
   abstract deleteTemporaryFilesOlderThan(cutoff: Date, protectedPaths?: ReadonlySet<string>): Promise<string[]>;
@@ -52,7 +66,6 @@ export abstract class StorageRepository {
   abstract writeStream(relativePath: string, contents: ReadableStream<Uint8Array>, size: number): Promise<void>;
 
   // Only filesystem-backed implementations support external paths.
-  deleteExternal?: (path: string) => Promise<void>;
   importFile?: (sourcePath: string, relativePath: string) => Promise<void>;
 }
 

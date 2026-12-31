@@ -61,18 +61,6 @@ describe('EnvConfigRepository', () => {
   });
 
   describe('server defaults', () => {
-    it('reads the configured deployment target', () => {
-      process.env.KONDIS_DEPLOY_TARGET = 'cloudflare';
-
-      expect(new EnvConfigRepository().deployTarget).toBe('cloudflare');
-    });
-
-    it('rejects an invalid deployment target', () => {
-      process.env.KONDIS_DEPLOY_TARGET = 'worker';
-
-      expect(() => new EnvConfigRepository().deployTarget).toThrow(/KONDIS_DEPLOY_TARGET must be local or cloudflare/);
-    });
-
     it('does not trust client-controlled proxy headers by default', () => {
       expect(new EnvConfigRepository().trustProxyHeaders).toBe(false);
     });

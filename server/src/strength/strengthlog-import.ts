@@ -106,9 +106,6 @@ function parseRows(csv: string): string[][] {
 }
 
 export function parseStrengthLogCsv(csv: string): ImportedWorkout[] {
-  if (csv.length > MAX_STRENGTHLOG_CSV_LENGTH) {
-    throw new BadRequestError({ message: 'The StrengthLog CSV is too large' });
-  }
   const [header, ...rows] = parseRows(csv.replace(/^\u{FEFF}/u, ''));
   const required = ['workout', 'start', 'end', 'exercise', 'weight', 'reps', 'warmup', 'fail', 'checked'];
   const columns = new Map(header?.map((field, index) => [field.trim().toLowerCase(), index]));

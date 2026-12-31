@@ -1,5 +1,6 @@
 import type { StorageFile, StorageOpenOptions } from 'src/contracts/storage.repository';
 import { NotFoundError } from 'src/errors';
+import { isMissingFileError } from 'src/utils/misc';
 
 export type FileRange = { start: number; end: number };
 export type OpenFile = StorageFile;
@@ -8,13 +9,6 @@ export type FileReader = { open: (path: string, options?: StorageOpenOptions) =>
 type FileResponseOptions = {
   headers: HeadersInit;
   missingMessage: string;
-};
-
-const isMissingFileError = (error: unknown): boolean => {
-  if (typeof error !== 'object' || error === null || !('code' in error)) {
-    return false;
-  }
-  return error.code === 'ENOENT' || error.code === 'ENOTDIR';
 };
 
 const parseRange = (value: string | null, size: number): FileRange | 'unsatisfiable' | undefined => {

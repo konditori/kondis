@@ -15,6 +15,7 @@ import {
   type TakeoutProfile,
   TAKEOUT_LIMITS,
   activityType,
+  clip,
   extension,
   isSafePath,
   readEntry,
@@ -288,5 +289,3 @@ export async function readJson(entry: FileEntry, limits: TakeoutLimits): Promise
     return undefined;
   }
 }
-
-const clip = (value: string, length: number): string => (value.length > length ? value.slice(0, length) : value);

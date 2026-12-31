@@ -25,7 +25,7 @@ describe('computeNormalizedPower', () => {
 });
 
 describe('computeElevationChange', () => {
-  const unsmoothed = { sampleIntervalS: 60 };
+  const unsmoothed = { sampleIntervalS: 90 };
 
   it('sums deltas above the threshold', () => {
     expect(computeElevationChange([0, 10, 20, 30], unsmoothed)).toEqual({ gainM: 30, lossM: 0 });

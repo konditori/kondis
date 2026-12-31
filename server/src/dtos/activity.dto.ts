@@ -347,7 +347,7 @@ export const ActivityUpdateSchema = z
     message: 'At least one field is required',
   });
 
-const isTimeZone = (value: string) => {
+export const isTimeZone = (value: string) => {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: value });
     return true;
@@ -396,18 +396,6 @@ export const ProfileRecordsSchema = z.object({
   lifts: StrengthBestsSchema.describe('The lifts with the highest estimated one-rep max, best first'),
 });
 
-export type ActivityIdParamDto = z.output<typeof ActivityIdParamSchema>;
 export type ActivityDetailQueryDto = z.output<typeof ActivityDetailQuerySchema>;
-export type ActivityListQueryDto = z.output<typeof ActivityListQuerySchema>;
 export type ActivityDto = z.output<typeof ActivitySchema>;
 export type ActivityDetailDto = z.output<typeof ActivityDetailSchema>;
-export type MatchedRouteListResponseDto = z.output<typeof MatchedRouteListResponseSchema>;
-export type ActivityListResponseDto = z.output<typeof ActivityListResponseSchema>;
-export type ActivityTypeListResponseDto = z.output<typeof ActivityTypeListResponseSchema>;
-export type ActivityTagListResponseDto = z.output<typeof ActivityTagListResponseSchema>;
-export type BestEffortListParamDto = z.output<typeof BestEffortListParamSchema>;
-export type BestEffortListResponseDto = z.output<typeof BestEffortListResponseSchema>;
-export type ActivityUpdateDto = z.output<typeof ActivityUpdateSchema>;
-export type ActivityTotalsQueryDto = z.output<typeof ActivityTotalsQuerySchema>;
-export type ActivityTotalsDto = z.output<typeof ActivityTotalsSchema>;
-export type ProfileRecordsDto = z.output<typeof ProfileRecordsSchema>;

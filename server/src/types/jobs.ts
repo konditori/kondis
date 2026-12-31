@@ -1,3 +1,5 @@
+import type { z } from '@hono/zod-openapi';
+import type { JobHistoryResponseSchema, QueueStatusReportSchema } from 'src/dtos/job.dto';
 import type { ActivityType } from 'src/enum';
 import { JobName, QueueName } from 'src/enum';
 import type { ActivityTag } from 'src/types';
@@ -206,43 +208,10 @@ export type JobItem =
 export type Jobs = { [K in JobItem['name']]: (JobItem & { name: K })['data'] };
 export type JobOf<T extends JobName> = Jobs[T];
 
-export interface JobCounts {
-  active: number;
-  queued: number;
-  deferred: number;
-  ready: number;
-  failed: number;
-  total: number;
-}
-
-export interface QueueStatus {
-  paused: boolean;
-}
-
-export type QueueStatusReport = {
-  jobCounts: JobCounts;
-  queueStatus: QueueStatus;
-};
+export type QueueStatusReport = z.output<typeof QueueStatusReportSchema>;
+export type JobCounts = QueueStatusReport['jobCounts'];
 
 export type AllJobStatusResponse = Record<QueueName, QueueStatusReport>;
 
-export type JobHistoryStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'skipped';
-
-export interface JobHistoryEntry {
-  id: string;
-  name: string;
-  activityId: string | null;
-  queue: QueueName;
-  status: JobHistoryStatus;
-  createdAt: string;
-  startedAt: string | null;
-  finishedAt: string | null;
-  durationMs: number | null;
-  attempt: number;
-  error: string | null;
-}
-
-export interface JobHistoryResponse {
-  jobs: JobHistoryEntry[];
-  total: number;
-}
+export type JobHistoryEntry = z.output<typeof JobHistoryResponseSchema>['jobs'][number];
+export type JobHistoryStatus = JobHistoryEntry['status'];

@@ -2,13 +2,7 @@ import { rollingAverage } from 'src/utils/math';
 
 export type ElevationChange = { gainM: number; lossM: number };
 
-export type ElevationOptions = {
-  thresholdM?: number;
-  sampleIntervalS?: number;
-  smoothingWindowS?: number;
-};
-
-const ELEVATION_SMOOTHING_WINDOW_S = 30;
+const ELEVATION_SMOOTHING_WINDOW_S = 90;
 const ELEVATION_THRESHOLD_M = 3;
 const NORMALIZED_POWER_WINDOW_S = 30;
 
@@ -53,19 +47,13 @@ export const computeMovingTime = (speed: number[], time: number[], thresholdMps 
   return Math.round(movingS);
 };
 
-export const computeElevationChange = (altitude: number[], options: ElevationOptions = {}): ElevationChange => {
-  const {
-    thresholdM = ELEVATION_THRESHOLD_M,
-    sampleIntervalS = 1,
-    smoothingWindowS = ELEVATION_SMOOTHING_WINDOW_S,
-  } = options;
-
+export const computeElevationChange = (altitude: number[], { sampleIntervalS = 1 } = {}): ElevationChange => {
   const usable = altitude.filter((value) => Number.isFinite(value));
   if (usable.length === 0) {
     return { gainM: 0, lossM: 0 };
   }
 
-  const windowSize = Math.max(1, Math.round(smoothingWindowS / Math.max(sampleIntervalS, 1)));
+  const windowSize = Math.max(1, Math.round(ELEVATION_SMOOTHING_WINDOW_S / Math.max(sampleIntervalS, 1)));
   const smoothed = rollingAverage(usable, windowSize);
 
   let gainM = 0;
@@ -74,7 +62,7 @@ export const computeElevationChange = (altitude: number[], options: ElevationOpt
 
   for (const value of smoothed) {
     const delta = value - reference;
-    if (Math.abs(delta) < thresholdM) {
+    if (Math.abs(delta) < ELEVATION_THRESHOLD_M) {
       continue;
     }
 
@@ -96,9 +84,6 @@ export const computeNormalizedPower = (power: number[], sampleIntervalS = 1): nu
 
   const windowSize = Math.max(1, Math.round(NORMALIZED_POWER_WINDOW_S / sampleIntervalS));
   const smoothed = rollingAverage(power, windowSize);
-  if (smoothed.length === 0) {
-    return null;
-  }
 
   let total = 0;
   for (const value of smoothed) {

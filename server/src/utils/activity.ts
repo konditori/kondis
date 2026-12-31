@@ -1,6 +1,7 @@
 import { ACTIVITY_TYPES } from 'src/constants';
 import { ActivityType, StreamType } from 'src/enum';
 import type { ActivityStreamInput, ActivityTypeSettings, GeoPoint } from 'src/types';
+import { isCoordinate } from 'src/utils/geo';
 
 const ACTIVITY_TYPE_BY_ID = new Map<ActivityType, ActivityTypeSettings>(
   ACTIVITY_TYPES.map((settings) => [settings.type, settings]),
@@ -44,11 +45,7 @@ export const toActivityType = (sport?: string | null, subSport?: string | null):
     }
   }
 
-  if (
-    normalizedSport === 'trail_run' ||
-    normalizedSport === 'trail_running' ||
-    (['run', 'running'].includes(normalizedSport) && normalizedSubSport.includes('trail'))
-  ) {
+  if (['run', 'running'].includes(normalizedSport) && normalizedSubSport.includes('trail')) {
     return ActivityType.TrailRun;
   }
 
@@ -69,7 +66,7 @@ export const firstCoordinate = (streams: readonly ActivityStreamInput[]): GeoPoi
   for (let index = 0; index < length; index++) {
     const lat = latitude[index];
     const lon = longitude[index];
-    if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+    if (isCoordinate(lat, lon)) {
       return { latitude: lat, longitude: lon };
     }
   }

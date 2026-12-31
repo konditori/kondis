@@ -34,7 +34,6 @@ describe('readProbe', () => {
       height: 1080,
       copyVideo: true,
       copyAudio: true,
-      copyable: true,
       hasAudio: true,
       hdr: null,
     });
@@ -72,14 +71,13 @@ describe('readProbe', () => {
     expect(readProbe({ streams: [video, aac], format: { duration: '1' } })).toMatchObject({
       copyVideo: false,
       copyAudio: true,
-      copyable: false,
     });
   });
 
   it('converts only the sound when the picture already plays everywhere', () => {
     expect(
       readProbe({ streams: [h264, { codec_type: 'audio', codec_name: 'opus' }], format: { duration: '1' } }),
-    ).toMatchObject({ copyVideo: true, copyAudio: false, copyable: false });
+    ).toMatchObject({ copyVideo: true, copyAudio: false });
   });
 
   it.each(['smpte2084', 'arib-std-b67'])('knows %s video as HDR', (transfer) => {
@@ -90,7 +88,8 @@ describe('readProbe', () => {
 
   it('takes a silent video', () => {
     expect(readProbe({ streams: [h264], format: { duration: '1' } })).toMatchObject({
-      copyable: true,
+      copyVideo: true,
+      copyAudio: true,
       hasAudio: false,
     });
   });
@@ -119,7 +118,6 @@ describe('convertArguments', () => {
     height: 1080,
     copyVideo: false,
     copyAudio: false,
-    copyable: false,
     hasAudio: true,
     hdr: null,
   };
@@ -440,7 +438,7 @@ describe.skipIf(!hasFfmpeg)('FfmpegVideoProcessor with ffmpeg', { timeout: 60_00
     await expect(submit(id, source)).resolves.toEqual({ durationMs: expect.any(Number), width: 320, height: 240 });
     const task = await finished(id);
 
-    expect(task).toMatchObject({ state: 'done', result: { copied: true, width: 320, height: 240 } });
+    expect(task).toMatchObject({ state: 'done', result: { width: 320, height: 240 } });
     const video = await client.output(id, 'video');
     const thumbnail = await client.output(id, 'thumbnail');
     expect(new Uint8Array(await new Response(video.stream).arrayBuffer())).toHaveLength(video.size);
@@ -457,7 +455,7 @@ describe.skipIf(!hasFfmpeg)('FfmpegVideoProcessor with ffmpeg', { timeout: 60_00
 
     expect(task).toMatchObject({
       state: 'done',
-      result: { copied: false, width: 1280, height: 960, parts: { video: { width: 960, height: 720 } } },
+      result: { width: 1280, height: 960, parts: { video: { width: 960, height: 720 } } },
     });
   });
 
@@ -478,7 +476,7 @@ describe.skipIf(!hasFfmpeg)('FfmpegVideoProcessor with ffmpeg', { timeout: 60_00
 
     expect(task).toMatchObject({
       state: 'done',
-      result: { copied: false, parts: { video: { width: 320, height: 240 } } },
+      result: { parts: { video: { width: 320, height: 240 } } },
     });
     const video = await client.output(id, 'video');
     const path = join(root, 'hlg-out.mp4');

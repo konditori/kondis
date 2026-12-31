@@ -20,7 +20,7 @@ export type McpServices = {
   importEnabled: boolean;
   consumeAnalysis: () => Promise<void>;
 };
-export const TOOL_SCOPES: Record<string, Scope> = {
+const TOOLS = {
   compare_activities: 'activities:read',
   compare_route_efforts: 'records:read',
   create_manual_activity: 'activities:write',
@@ -28,11 +28,14 @@ export const TOOL_SCOPES: Record<string, Scope> = {
   get_activity_streams: 'activities:read',
   get_athlete_context: 'profile:read',
   get_best_efforts: 'records:read',
+  // The scope depends on what the operation did, so OperationService checks it.
+  get_operation: undefined,
   search_activities: 'activities:read',
   start_activity_import: 'activities:import',
   summarize_training: 'activities:read',
   update_activity: 'activities:write',
-};
+} as const satisfies Record<string, Scope | undefined>;
+export const TOOL_SCOPES: Record<string, Scope | undefined> = TOOLS;
 const resultSchema = z.object({ data: z.unknown(), calculationVersion: z.literal('1') });
 const id = z.string().uuid();
 const limit = z.number().int().min(1).max(100).default(25);
@@ -53,13 +56,13 @@ export function createMcpServer(principal: Principal, services: McpServices) {
     },
   );
   const register = <T extends z.ZodType>(
-    name: string,
+    name: keyof typeof TOOLS,
     description: string,
     inputSchema: T,
-    scope: Scope | undefined,
     handler: (input: z.output<T>) => Promise<unknown>,
     expensive = false,
   ) => {
+    const scope = TOOL_SCOPES[name];
     if (scope && principal.demo && !isReadScope(scope)) {
       return;
     }
@@ -145,7 +148,6 @@ export function createMcpServer(principal: Principal, services: McpServices) {
     'compare_activities',
     'Compare 2–10 activities. Differences are relative to the first activity.',
     z.object({ ids: z.array(id).min(2).max(10) }),
-    'activities:read',
     (v) => q.compare(principal, v.ids),
     true,
   );
@@ -153,7 +155,6 @@ export function createMcpServer(principal: Principal, services: McpServices) {
     'compare_route_efforts',
     'Retrieve previous efforts on a matched route and their metrics. No coordinates are returned.',
     z.object({ id, limit }),
-    'records:read',
     (v) => q.routes(principal, v.id, v.limit),
     true,
   );
@@ -162,53 +163,37 @@ export function createMcpServer(principal: Principal, services: McpServices) {
       'create_manual_activity',
       'Record a completed workout. Reuse the idempotency key only when retrying identical input.',
       ManualActivitySchema,
-      'activities:write',
       (v) => services.operations!.create(principal, v),
     );
   }
-  register(
-    'get_activity',
-    'Read an activity summary, revision, metrics and up to 200 laps.',
-    z.object({ id }),
-    'activities:read',
-    (v) => q.detail(principal, v.id),
+  register('get_activity', 'Read an activity summary, revision, metrics and up to 200 laps.', z.object({ id }), (v) =>
+    q.detail(principal, v.id),
   );
   register(
     'get_activity_streams',
     'Read aligned sensor samples. Coordinates require location:read. Time is elapsed seconds.',
     StreamsSchema,
-    'activities:read',
     (v) => q.streams(principal, v),
     true,
   );
-  register(
-    'get_athlete_context',
-    'Read athlete preferences, supported sports and granted scopes.',
-    z.object({}),
-    'profile:read',
-    () => q.context(principal),
+  register('get_athlete_context', 'Read athlete preferences, supported sports and granted scopes.', z.object({}), () =>
+    q.context(principal),
   );
   register(
     'get_best_efforts',
     'Read personal best efforts and rankings for an effort type, sport and year.',
     BestEffortsSchema,
-    'records:read',
     (v) => q.bestEfforts(principal, v),
   );
   if (services.operations) {
-    register(
-      'get_operation',
-      'Inspect one of your durable mutation or import operations.',
-      z.object({ id }),
-      undefined,
-      (v) => services.operations!.get(principal, v.id),
+    register('get_operation', 'Inspect one of your durable mutation or import operations.', z.object({ id }), (v) =>
+      services.operations!.get(principal, v.id),
     );
   }
   register(
     'search_activities',
     'Search your activities. Date ranges are inclusive from and exclusive to; distances are meters and durations seconds. Tags must all match.',
     SearchSchema,
-    'activities:read',
     (v) => q.search(principal, v),
   );
   if (services.operations && services.importEnabled) {
@@ -216,7 +201,6 @@ export function createMcpServer(principal: Principal, services: McpServices) {
       'start_activity_import',
       'Process an upload staged through POST /mcp/uploads. Reuse the idempotency key for identical retries.',
       z.object({ uploadId: id, idempotencyKey: z.string().min(1).max(100) }),
-      'activities:import',
       (v) => services.operations!.startImport(principal, v),
     );
   }
@@ -224,7 +208,6 @@ export function createMcpServer(principal: Principal, services: McpServices) {
     'summarize_training',
     'Calculate weekly or monthly volume and descriptive intensity, with coverage and source references. Timezone controls calendar boundaries.',
     SummarySchema,
-    'activities:read',
     (v) => q.summarize(principal, v),
     true,
   );
@@ -233,7 +216,6 @@ export function createMcpServer(principal: Principal, services: McpServices) {
       'update_activity',
       'Edit an activity using its current revision. Conflicts require fetching it again.',
       UpdateActivitySchema,
-      'activities:write',
       (v) => services.operations!.update(principal, v),
     );
   }

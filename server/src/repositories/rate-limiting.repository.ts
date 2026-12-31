@@ -2,6 +2,7 @@ import { sql } from 'kysely';
 import { TooManyRequestsError } from 'src/errors';
 import { Logger } from 'src/logger';
 import type { KondisDatabase } from 'src/types';
+import { sha256Hex } from 'src/utils/hash';
 
 export type RateLimitOptions = {
   label: string;
@@ -112,8 +113,7 @@ export class RateLimitingRepository {
   }
 
   private async bucketKey(clientId: string, options: RateLimitOptions) {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(clientId));
-    const identifierHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const identifierHash = await sha256Hex(clientId);
     return { key: `${options.label}:${identifierHash}`, identifierHash };
   }
 

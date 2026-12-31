@@ -1,19 +1,24 @@
 import { createRoute, OpenAPIHono } from '@hono/zod-openapi';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
-import { createApiAuthMiddleware, type ApiCredentialLookup, type ApiEnv, type DemoUser } from 'src/api/auth';
+import {
+  createApiAuthMiddleware,
+  type ApiCredentialLookup,
+  type ApiEnv,
+  type ApiSessionLookup,
+  type DemoUser,
+} from 'src/api/auth';
 import { registerAllRouteGroups, type ApiRouteGroups } from 'src/api/route-groups';
 import { routeScopes } from 'src/api/scopes';
 import { RequestValidationError } from 'src/api/validation';
 import { PingResponseSchema } from 'src/dtos/ping.dto';
 import { isDomainError, toHttpError } from 'src/errors';
 import { SCOPE_DESCRIPTIONS } from 'src/permissions';
-import { ServerService } from 'src/services/server.service';
 
 export const API_PREFIX = '/api/v1';
 
 export type ApiDependencies = ApiRouteGroups & {
-  server: Pick<ServerService, 'ping'>;
+  sessions: ApiSessionLookup;
   credentials?: ApiCredentialLookup;
 };
 
@@ -58,11 +63,7 @@ export const isPublicApiRoute = (method: string, path: string) => {
   );
 };
 
-export const createApiShell = (
-  sessions: ApiDependencies['sessions'],
-  demoUser?: DemoUser,
-  credentials?: ApiCredentialLookup,
-) => {
+export const createApiShell = (sessions: ApiSessionLookup, demoUser?: DemoUser, credentials?: ApiCredentialLookup) => {
   const app = new OpenAPIHono<ApiEnv>({
     strict: false,
     defaultHook: (result, context) => {
@@ -93,51 +94,10 @@ export const registerApiErrorHandlers = (app: OpenAPIHono<ApiEnv>) => {
   });
 };
 
-export const createApiApp = ({
-  activities,
-  activityImages,
-  activityVideos,
-  auth,
-  config,
-  credentials,
-  videos,
-  exports,
-  files,
-  jobs,
-  liveActivities,
-  server,
-  sessions,
-  social,
-  strava,
-  strength,
-  uploads,
-  uploadService,
-  userService,
-  users,
-}: ApiDependencies) => {
+export const createApiApp = ({ credentials, sessions, ...routes }: ApiDependencies) => {
   const app = createApiShell(sessions, undefined, credentials);
-  app.openapi(pingRoute, (context) => context.json(server.ping(), 200));
-  registerAllRouteGroups(app, {
-    activities,
-    activityImages,
-    activityVideos,
-    videos,
-    auth,
-    config,
-    exports,
-    files,
-    jobs,
-    liveActivities,
-    sessions,
-    social,
-    strava,
-    strength,
-    uploads,
-    uploadService,
-    userService,
-    users,
-  });
-
+  app.openapi(pingRoute, (context) => context.json({ status: 'pong' }, 200));
+  registerAllRouteGroups(app, routes);
   return app;
 };
 

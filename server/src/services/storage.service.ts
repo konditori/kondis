@@ -82,12 +82,10 @@ export class StorageService extends BaseService {
     });
   }
 
-  // Video uploads with no chunk for three days, with the chunks they received.
-  private deleteAbandonedVideoUploads(now = new Date()): Effect.Effect<number, AppError> {
+  private deleteAbandonedVideoUploads(): Effect.Effect<number, AppError> {
     return Effect.gen(this, function* () {
-      const abandoned = yield* this.mediaRepository.listAbandonedUploads(
-        new Date(now.getTime() - VIDEO_UPLOAD_RETENTION_MS),
-      );
+      const cutoff = new Date(Date.now() - VIDEO_UPLOAD_RETENTION_MS);
+      const abandoned = yield* this.mediaRepository.listAbandonedUploads(cutoff);
       for (const video of abandoned) {
         // Once the row is gone nothing else knows the chunks, so a job deletes them and tries again if it cannot.
         yield* inTransaction(this.databaseRepository, (trx) =>

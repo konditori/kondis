@@ -9,6 +9,7 @@ import type { TransactionRepository } from 'src/contracts/transaction.repository
 import { JobName, JobStatus } from 'src/enum';
 import type { ActivityRepository } from 'src/repositories/activity.repository';
 import type { MediaRepository } from 'src/repositories/media.repository';
+import type { SocialRepository } from 'src/repositories/social.repository';
 import { ActivityImageService } from 'src/services/activity-image.service';
 import type { KondisTransaction } from 'src/types';
 import { newServiceDeps, newTestService } from 'test/utils';
@@ -74,6 +75,7 @@ const setup = () => {
       getByActivityChecksum: vi.fn<() => Promise<unknown>>(() => Promise.resolve(undefined)),
       getById: vi.fn(() => Promise.resolve(anImage())),
       getFiles: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
+      listReadyWithFiles: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
       create: vi.fn(() => Promise.resolve(anImage())),
       nextSortOrder: vi.fn(() => Promise.resolve(0)),
       update: vi.fn((_id: string, input: Record<string, unknown>) => Promise.resolve(anImage(input))),
@@ -82,6 +84,7 @@ const setup = () => {
       upsertFile: vi.fn(() => Promise.resolve()),
       upsertFiles: vi.fn(() => Promise.resolve()),
     },
+    socialRepository: { canViewActivity: vi.fn(() => Promise.resolve(true)) },
     storageRepository: {
       buildTemporaryPath: vi.fn(() => 'temporary/upload.jpg'),
       buildImagePath: vi.fn((id: string, variant: string, extension: string) => `images/${id}/${variant}${extension}`),
@@ -114,6 +117,7 @@ const setup = () => {
         eventRepository: mocks.eventRepository as unknown as RealtimeRepository,
         jobRepository: mocks.jobRepository as unknown as JobRepository,
         mediaRepository: mocks.mediaRepository as unknown as MediaRepository,
+        socialRepository: mocks.socialRepository as unknown as SocialRepository,
         storageRepository: mocks.storageRepository as unknown as StorageRepository,
         databaseRepository: mocks.databaseRepository as unknown as TransactionRepository,
       }),
@@ -443,6 +447,28 @@ describe(ActivityImageService.name, () => {
 
       expect(mocks.mediaRepository.update).not.toHaveBeenCalled();
       expect(mocks.mediaRepository.updateUnlessReady).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('list', () => {
+    it('lists the ready photos with the addresses of their files', async () => {
+      const { sut, mocks } = setup();
+      const files = [
+        { variant: 'original', storage_path: 'images/original.jpg' },
+        { variant: 'preview', storage_path: 'images/preview.webp' },
+      ];
+      mocks.mediaRepository.listReadyWithFiles.mockResolvedValue([anImage({ status: 'ready', files })]);
+
+      await expect(sut.list(ACTIVITY_ID, 'viewer')).resolves.toEqual([
+        expect.objectContaining({
+          id: IMAGE_ID,
+          status: 'ready',
+          original: `/api/v1/activity-images/${IMAGE_ID}/original`,
+          preview: `/api/v1/activity-images/${IMAGE_ID}/preview`,
+          thumbnail: null,
+        }),
+      ]);
+      expect(mocks.mediaRepository.listReadyWithFiles).toHaveBeenCalledExactlyOnceWith([ACTIVITY_ID]);
     });
   });
 

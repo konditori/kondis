@@ -2,7 +2,7 @@ import { sql } from 'kysely';
 import type { JobRepository } from 'src/contracts/job.repository';
 import { type PromiseService, promiseService } from 'src/effect';
 import { ActivityType, BestEffortValueKind, StreamType, UnitSystem } from 'src/enum';
-import { hash, type Principal } from 'src/mcp/context';
+import type { Principal } from 'src/mcp/context';
 import { McpOAuthService } from 'src/mcp/oauth';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { McpCredentialRepository } from 'src/repositories/mcp-credential.repository';
@@ -18,6 +18,7 @@ import { ActivityService } from 'src/services/activity.service';
 import { ApiKeyService } from 'src/services/api-key.service';
 import { McpPreferenceService } from 'src/services/mcp-preference.service';
 import { ManualActivitySchema, OperationService } from 'src/services/operation.service';
+import { sha256Hex } from 'src/utils/hash';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
 import { newServiceDeps } from 'test/utils';
@@ -101,7 +102,7 @@ describe('MCP persistence and ownership', () => {
     const stored = await sql<{
       token_hash: string;
     }>`SELECT token_hash FROM mcp_credential WHERE id = ${key.id}`.execute(db);
-    expect(stored.rows[0].token_hash).toBe(await hash(key.secret));
+    expect(stored.rows[0].token_hash).toBe(await sha256Hex(key.secret));
     expect(await keys.list(other.userId)).toEqual([]);
     expect(await keys.authenticate(key.secret, 'https://fitness.example/mcp')).toMatchObject({ userId: owner.userId });
     await keys.revoke(other.userId, key.id);

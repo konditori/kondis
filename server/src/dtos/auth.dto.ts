@@ -47,5 +47,3 @@ export const ActivityEventsTicketSchema = z.object({
   token: z.string().min(20),
   expiresAt: z.string().datetime(),
 });
-
-export type ActivityEventsTicketDto = z.output<typeof ActivityEventsTicketSchema>;

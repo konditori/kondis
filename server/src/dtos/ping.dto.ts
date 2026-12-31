@@ -6,5 +6,3 @@ export const PingResponseSchema = z
   })
   .strict()
   .openapi('PingResponseDto_Output');
-
-export type PingResponseDto = z.output<typeof PingResponseSchema>;

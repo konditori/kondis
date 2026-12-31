@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApiApp, createApiShell } from 'src/api/app';
-import { registerWorkerQueueMutationRoutes } from 'src/api/route-groups';
+import { registerJobCreateRoute } from 'src/api/routes/job';
 import { QueueName, UserRole } from 'src/enum';
 import { apiAuthHeaders, newApiDependencies, newApiUsers, TEST_API_USER } from 'test/api';
 
@@ -80,7 +80,7 @@ describe('API job routes', () => {
   it('lets the Worker expose enqueueing without exposing queue administration', async () => {
     const create = vi.fn(() => Promise.resolve());
     const app = createApiShell(newApiDependencies({ users: newApiUsers() }).sessions);
-    registerWorkerQueueMutationRoutes(app, { jobs: { create } });
+    registerJobCreateRoute(app, { create });
     const headers = { ...apiAuthHeaders(ADMIN), 'Content-Type': 'application/json' };
 
     const createResponse = await app.request('/jobs', {

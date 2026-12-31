@@ -4,13 +4,13 @@ import { squashCause, type EffectRepository } from 'src/effect';
 import { TakeoutImportItemTerminalStatus, type TakeoutImportItemKind } from 'src/enum';
 import { InfrastructureError } from 'src/errors';
 import type { BegunTakeoutItem, TakeoutRepository } from 'src/repositories/takeout.repository';
-import type { UploadedFileData } from 'src/types/uploads';
+import type { BufferedUploadedFileData } from 'src/types/uploads';
 import { asErrorMessage } from 'src/utils/misc';
 
 /**
 An activity unpacked from a takeout, with what the archive says about it.
 */
-export type UnpackedActivity = { metadata: TakeoutActivityMetadataDto; file: UploadedFileData };
+export type UnpackedActivity = { metadata: TakeoutActivityMetadataDto; file: BufferedUploadedFileData };
 
 /**
 What to tell the user about an error, looking through the wrapper around a failed driver call.

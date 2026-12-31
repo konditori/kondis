@@ -1,25 +1,17 @@
 import { Effect } from 'effect';
+import type { LiveActivityCreateDto, LiveActivityPointsDto, LiveActivityStateDto } from 'src/dtos/live-activity.dto';
 import { squashCause } from 'src/effect';
-import { LiveActivityProgressEventStatus, LiveActivityStatus, type ActivityType } from 'src/enum';
+import { LiveActivityProgressEventStatus, LiveActivityStatus } from 'src/enum';
 import { NotFoundError, type AppError } from 'src/errors';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
-import type { LiveActivityStatus as StoredLiveActivityStatus } from 'src/schema/tables/live-activity.table';
 import { BaseService } from 'src/services/base.service';
 import { cardRoute } from 'src/utils/card-route';
 
-type PointInput = {
-  sequence: number;
-  recordedAt: string;
-  latitude: number;
-  longitude: number;
-  altitude?: number | null;
-  accuracyMeters: number;
-};
 type StoredLiveActivity = NonNullable<Awaited<ReturnType<LiveActivityRepository['updateProgress']>>>;
 const SHARE_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 export class LiveService extends BaseService {
-  create(userId: string, input: { clientSessionId: string; sport: ActivityType; startedAt: string }) {
+  create(userId: string, input: LiveActivityCreateDto) {
     return Effect.gen(this, function* () {
       const existing = yield* this.liveActivityRepository.getByClientSessionId(userId, input.clientSessionId);
       const activity =
@@ -64,7 +56,7 @@ export class LiveService extends BaseService {
 
   getShared(token: string, after?: number) {
     return Effect.gen(this, function* () {
-      const tokenHash = yield* this.hashToken(token);
+      const tokenHash = yield* this.cryptoRepository.sha256(token);
       const activity = yield* this.liveActivityRepository.getByShareTokenHash(tokenHash);
       if (!activity) {
         return yield* Effect.fail(new NotFoundError({ message: 'This live tracking link has expired or was revoked' }));
@@ -73,11 +65,7 @@ export class LiveService extends BaseService {
     });
   }
 
-  appendPoints(
-    id: string,
-    userId: string,
-    input: { points: PointInput[]; elapsedSeconds: number; distanceMeters: number },
-  ) {
+  appendPoints(id: string, userId: string, input: LiveActivityPointsDto) {
     return Effect.gen(this, function* () {
       const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
@@ -117,11 +105,7 @@ export class LiveService extends BaseService {
     });
   }
 
-  updateState(
-    id: string,
-    userId: string,
-    input: { status: Exclude<StoredLiveActivityStatus, 'discarded'>; elapsedSeconds: number; distanceMeters: number },
-  ) {
+  updateState(id: string, userId: string, input: LiveActivityStateDto) {
     return Effect.gen(this, function* () {
       const activity = yield* this.liveActivityRepository.getById(id, userId);
       if (!activity) {
@@ -149,10 +133,7 @@ export class LiveService extends BaseService {
 
   // The state is stored, so the phone gets its answer whether or not anyone hears of it. Strength workouts have
   // events of their own.
-  private announceState(
-    activity: StoredLiveActivity,
-    status: Exclude<StoredLiveActivityStatus, 'discarded'>,
-  ): Effect.Effect<void> {
+  private announceState(activity: StoredLiveActivity, status: LiveActivityStateDto['status']): Effect.Effect<void> {
     if (activity.progress) {
       return Effect.void;
     }
@@ -187,7 +168,7 @@ export class LiveService extends BaseService {
       }
       const token = this.cryptoRepository.randomToken(24);
       const expiresAt = new Date(Date.now() + SHARE_LIFETIME_MS);
-      const tokenHash = yield* this.hashToken(token);
+      const tokenHash = yield* this.cryptoRepository.sha256(token);
       yield* this.liveActivityRepository.setShareToken(id, tokenHash, expiresAt);
       return { token, expiresAt: expiresAt.toISOString() };
     });
@@ -270,9 +251,5 @@ export class LiveService extends BaseService {
         strength: activity.progress,
       };
     });
-  }
-
-  private hashToken(token: string) {
-    return this.cryptoRepository.sha256(token);
   }
 }

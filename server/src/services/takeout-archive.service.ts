@@ -16,7 +16,6 @@ import { readStrengthTakeout } from 'src/takeout/kondis-archive';
 import { type ScannedArchive, scanArchive } from 'src/takeout/scan';
 import {
   ChunkedArchiveReader,
-  IMAGE_TYPES,
   TAKEOUT_LIMITS,
   type TakeoutItem,
   extension,
@@ -522,9 +521,6 @@ export class TakeoutArchiveService extends BaseService {
 
   private stageAvatar(avatar: FileEntry, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
-      if (!IMAGE_TYPES[extension(avatar.filename)]) {
-        return;
-      }
       const bytes = yield* fromPromise(() => readEntry(avatar, TAKEOUT_LIMITS.avatarBytes));
       const storagePath = this.storageRepository.buildTemporaryPath(extension(avatar.filename));
       yield* this.storageRepository.write(storagePath, toBuffer(bytes));

@@ -5,7 +5,6 @@ import pg from 'pg';
 import { WebSocket, WebSocketServer } from 'ws';
 import { z } from 'zod';
 
-import type { ConfigRepository } from 'src/contracts/config.repository';
 import { type ArgsOf, type EmitEvent, RealtimeRepository } from 'src/contracts/realtime.repository';
 import { Logger } from 'src/logger';
 import {
@@ -15,6 +14,7 @@ import {
   ownerOnlyEventUser,
   serializeRealtimeEvent,
 } from 'src/realtime/protocol';
+import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
 import type { KondisDatabase } from 'src/types';
@@ -65,7 +65,7 @@ export class PostgresRealtimeRepository extends RealtimeRepository {
 
   constructor(
     private readonly db: KondisDatabase,
-    private readonly config: Pick<ConfigRepository, 'database'>,
+    private readonly config: Pick<EnvConfigRepository, 'database'>,
     private readonly social: SocialRepository,
     private readonly credentials: SessionRepository,
   ) {

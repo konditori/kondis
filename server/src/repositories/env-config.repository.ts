@@ -1,5 +1,3 @@
-import { ConfigRepository } from 'src/contracts/config.repository';
-import { DeployTarget } from 'src/enum';
 import { Logger } from 'src/logger';
 import type { DatabaseConfig, EnvData } from 'src/types';
 
@@ -37,15 +35,6 @@ const readBoolean = (environment: ConfigEnvironment, name: string, fallback: boo
   throw new Error(`${name} must be true or false, got: ${value}`);
 };
 
-const readDeployTarget = (environment: ConfigEnvironment): DeployTarget => {
-  const value = readEnv(environment, 'KONDIS_DEPLOY_TARGET', DeployTarget.Local);
-  if (value === DeployTarget.Local || value === DeployTarget.Cloudflare) {
-    return value;
-  }
-
-  throw new Error(`KONDIS_DEPLOY_TARGET must be local or cloudflare, got: ${value}`);
-};
-
 const readPositiveInteger = (environment: ConfigEnvironment, name: string, fallback: number): number => {
   const raw = readEnv(environment, name);
   if (raw === undefined || raw.trim().length === 0) {
@@ -70,7 +59,6 @@ const getEnv = (environment: ConfigEnvironment): EnvData => {
   };
 
   return {
-    deployTarget: readDeployTarget(environment),
     setupToken: readEnv(environment, 'KONDIS_SETUP_TOKEN'),
     trustProxyHeaders: readBoolean(environment, 'KONDIS_TRUST_PROXY_HEADERS', false),
     port: readPositiveInteger(environment, 'KONDIS_PORT', 2293),
@@ -82,16 +70,16 @@ const getEnv = (environment: ConfigEnvironment): EnvData => {
   };
 };
 
-export class EnvConfigRepository extends ConfigRepository {
+export class EnvConfigRepository {
   private readonly logger = new Logger(EnvConfigRepository.name);
   private readonly environment: ConfigEnvironment;
   private envCache: EnvData | undefined;
 
   constructor(
     environment: ConfigEnvironment = process.env,
+    // Whether the server is a Worker on Cloudflare's network, which sets CF-Connecting-IP itself.
     readonly runsOnCloudflare = false,
   ) {
-    super();
     this.environment = { ...environment };
   }
 
@@ -106,10 +94,6 @@ export class EnvConfigRepository extends ConfigRepository {
 
   get mcpPublicUrl(): string | undefined {
     return readEnv(this.environment, 'KONDIS_MCP_PUBLIC_URL');
-  }
-
-  get deployTarget(): DeployTarget {
-    return this.getEnv().deployTarget;
   }
 
   get setupToken(): string | undefined {

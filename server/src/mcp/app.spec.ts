@@ -1,9 +1,10 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Effect } from 'effect';
+import { readBody } from 'src/api/raw-upload';
 import { promiseService } from 'src/effect';
 import { BadRequestError, InfrastructureError, TooManyRequestsError } from 'src/errors';
-import { createMcpApp, readBounded, type McpDependencies } from 'src/mcp/app';
+import { createMcpApp, type McpDependencies } from 'src/mcp/app';
 import { requireScope, type Principal } from 'src/mcp/context';
 import { McpOAuthService } from 'src/mcp/oauth';
 import { RateLimitingRepository } from 'src/repositories/rate-limiting.repository';
@@ -307,7 +308,7 @@ describe('MCP HTTP boundary', () => {
       },
     });
     await expect(
-      readBounded(
+      readBody(
         new Request('https://fitness.example', { method: 'POST', body: stream, duplex: 'half' } as RequestInit),
         10,
       ),

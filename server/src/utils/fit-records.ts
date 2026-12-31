@@ -51,60 +51,24 @@ type Definition = {
 const canonicalBaseType = (baseType: number): number =>
   baseType === FitBaseType.Enum || baseType === FitBaseType.Byte ? FitBaseType.Uint8 : baseType;
 
-const uint8 = (view: DataView, start: number, offset: number | undefined): number | undefined => {
-  if (offset === undefined) {
-    return undefined;
-  }
-  const value = view.getUint8(start + offset);
-  return value === 0xff ? undefined : value;
-};
+const fieldReader =
+  (read: (view: DataView, position: number, littleEndian: boolean) => number, missing: number) =>
+  (view: DataView, start: number, offset: number | undefined, littleEndian: boolean): number | undefined => {
+    if (offset === undefined) {
+      return undefined;
+    }
+    const value = read(view, start + offset, littleEndian);
+    return value === missing ? undefined : value;
+  };
 
-const sint8 = (view: DataView, start: number, offset: number | undefined): number | undefined => {
-  if (offset === undefined) {
-    return undefined;
-  }
-  const value = view.getInt8(start + offset);
-  return value === 0x7f ? undefined : value;
-};
+const uint8 = fieldReader((view, position) => view.getUint8(position), 0xff);
+const sint8 = fieldReader((view, position) => view.getInt8(position), 0x7f);
+const uint16 = fieldReader((view, position, littleEndian) => view.getUint16(position, littleEndian), 0xff_ff);
+const uint32 = fieldReader((view, position, littleEndian) => view.getUint32(position, littleEndian), 0xff_ff_ff_ff);
+const sint32 = fieldReader((view, position, littleEndian) => view.getInt32(position, littleEndian), 0x7f_ff_ff_ff);
 
-const uint16 = (
-  view: DataView,
-  start: number,
-  offset: number | undefined,
-  littleEndian: boolean,
-): number | undefined => {
-  if (offset === undefined) {
-    return undefined;
-  }
-  const value = view.getUint16(start + offset, littleEndian);
-  return value === 0xff_ff ? undefined : value;
-};
-
-const uint32 = (
-  view: DataView,
-  start: number,
-  offset: number | undefined,
-  littleEndian: boolean,
-): number | undefined => {
-  if (offset === undefined) {
-    return undefined;
-  }
-  const value = view.getUint32(start + offset, littleEndian);
-  return value === 0xff_ff_ff_ff ? undefined : value;
-};
-
-const degrees = (
-  view: DataView,
-  start: number,
-  offset: number | undefined,
-  littleEndian: boolean,
-): number | undefined => {
-  if (offset === undefined) {
-    return undefined;
-  }
-  const value = view.getInt32(start + offset, littleEndian);
-  return value === 0x7f_ff_ff_ff ? undefined : value * SEMICIRCLE_TO_DEGREES;
-};
+const toDegrees = (semicircles: number | undefined): number | undefined =>
+  semicircles === undefined ? undefined : semicircles * SEMICIRCLE_TO_DEGREES;
 
 const toMeters = (altitude: number | undefined): number | undefined =>
   altitude === undefined ? undefined : altitude / 5 - 500;
@@ -117,17 +81,17 @@ const toDate = (timestamp: number | undefined): Date | undefined =>
 
 const readRecord = (view: DataView, start: number, { littleEndian, offsets }: Definition): FitRecordMesg => ({
   timestamp: toDate(uint32(view, start, offsets.timestamp, littleEndian)),
-  positionLat: degrees(view, start, offsets.positionLat, littleEndian),
-  positionLong: degrees(view, start, offsets.positionLong, littleEndian),
+  positionLat: toDegrees(sint32(view, start, offsets.positionLat, littleEndian)),
+  positionLong: toDegrees(sint32(view, start, offsets.positionLong, littleEndian)),
   altitude: toMeters(uint16(view, start, offsets.altitude, littleEndian)),
   enhancedAltitude: toMeters(uint32(view, start, offsets.enhancedAltitude, littleEndian)),
   distance: divide(uint32(view, start, offsets.distance, littleEndian), 100),
   speed: divide(uint16(view, start, offsets.speed, littleEndian), 1000),
   enhancedSpeed: divide(uint32(view, start, offsets.enhancedSpeed, littleEndian), 1000),
-  heartRate: uint8(view, start, offsets.heartRate),
-  cadence: uint8(view, start, offsets.cadence),
+  heartRate: uint8(view, start, offsets.heartRate, littleEndian),
+  cadence: uint8(view, start, offsets.cadence, littleEndian),
   power: uint16(view, start, offsets.power, littleEndian),
-  temperature: sint8(view, start, offsets.temperature),
+  temperature: sint8(view, start, offsets.temperature, littleEndian),
 });
 
 export type SplitFit = {

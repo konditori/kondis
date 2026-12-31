@@ -1,6 +1,6 @@
 import { hash } from 'bcrypt';
-import type { ConfigRepository } from 'src/contracts/config.repository';
 import { type PromiseService, promiseService } from 'src/effect';
+import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { UserRole } from 'src/enum';
@@ -64,7 +64,7 @@ describe(AuthService.name, () => {
       new AuthService(
         newServiceDeps({
           userRepository: users,
-          configRepository: { setupToken: ENV_SETUP_TOKEN } as unknown as ConfigRepository,
+          configRepository: { setupToken: ENV_SETUP_TOKEN } as unknown as EnvConfigRepository,
           rateLimitingRepository: { consume } as unknown as RateLimitingRepository,
           cryptoRepository: new NodeCryptoRepository(),
           sessionRepository: credentials,

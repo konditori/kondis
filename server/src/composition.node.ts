@@ -46,7 +46,6 @@ import { JobService } from 'src/services/job.service';
 import { LiveService } from 'src/services/live-activity.service';
 import { McpPreferenceService } from 'src/services/mcp-preference.service';
 import { OperationService } from 'src/services/operation.service';
-import { ServerService } from 'src/services/server.service';
 import { SocialService } from 'src/services/social.service';
 import { StorageService } from 'src/services/storage.service';
 import { StravaService } from 'src/services/strava.service';
@@ -156,7 +155,6 @@ export const createApplicationComposition = ({
   const strengthService = promiseService(strength);
   const strava = new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository());
   const stravaService = promiseService(strava);
-  const serverService = new ServerService();
   const socialService = promiseService(new SocialService(serviceDeps));
   const storageService = new StorageService(serviceDeps);
   const exports = new ExportService(serviceDeps, new ExportRepository(database));
@@ -229,7 +227,6 @@ export const createApplicationComposition = ({
     jobService,
     activityQueryService,
     liveActivityService,
-    serverService,
     socialService,
     strengthRepository,
     strengthService,
@@ -262,7 +259,6 @@ export const createApplicationComposition = ({
     [AuthService, authService],
     [JobService, jobService],
     [LiveService, liveActivityService],
-    [ServerService, serverService],
     [SocialService, socialService],
     [StrengthRepository, strengthRepository],
     [StrengthService, strengthService],

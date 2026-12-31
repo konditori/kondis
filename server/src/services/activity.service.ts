@@ -6,6 +6,7 @@ import {
   type ActivityDetailDto,
   type ActivityDetailQueryDto,
   type DirectActivityCreateDto,
+  type ProfileActivityListQuerySchema,
 } from 'src/dtos/activity.dto';
 import { effectRepository, squashCause, type EffectRepository } from 'src/effect';
 import {
@@ -49,6 +50,7 @@ import {
 import { mediaFileUrl, toActivityMediaDto, uploadChunkPaths, type ActivityMedia } from 'src/utils/activity-media';
 import {
   directActivityRows,
+  isoString,
   toActivityDto,
   validateActivityTags,
   type DirectActivitySource,
@@ -126,6 +128,16 @@ const isPrompt = ({ prompt, batch }: JobOf<JobName.ActivityBestEffortRank>): boo
 const encodeCursor = (value: string): string =>
   btoa(value).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const decodeCursor = (value: string): string => atob(value.replaceAll('-', '+').replaceAll('_', '/'));
+type ActivityListOptions = Partial<z.output<typeof ProfileActivityListQuerySchema>>;
+type ActivityChanges = {
+  name?: string | null;
+  description?: string | null;
+  sport?: ActivityType;
+  startedAt?: Date;
+  excludeFromRankings?: boolean;
+  mapType?: ActivityMapType | null;
+  tags?: ActivityTag[];
+};
 export type BestEffortSport = 'run' | 'ride';
 
 const BEST_EFFORT_SPORTS = {
@@ -145,16 +157,20 @@ const CYCLING_ANALYSIS_SPORTS: ReadonlySet<ActivityType> = new Set([
 const BEST_EFFORT_DEFINITIONS = new Map(
   [...RUNNING_BEST_EFFORTS, ...CYCLING_BEST_EFFORTS].map((definition) => [definition.type, definition]),
 );
+// How long or far a best effort is, to put the largest first.
+const bestEffortSize = (type: BestEffortType): number => {
+  if (type === 'longest_ride') {
+    return Infinity;
+  }
+  const definition = BEST_EFFORT_DEFINITIONS.get(type);
+  if (!definition) {
+    return 0;
+  }
+  return 'duration' in definition ? definition.duration : 'distance' in definition ? definition.distance : 0;
+};
 // Materialize once at module load; TypeScript's configured lib does not expose Iterator#toArray yet.
 // eslint-disable-next-line unicorn/prefer-iterator-to-array
-const DETAIL_BEST_EFFORT_DEFINITIONS = [...BEST_EFFORT_DEFINITIONS.values()].filter(
-  (definition) =>
-    'distance' in definition ||
-    definition.type === 'longest_ride' ||
-    definition.type === 'biggest_climb' ||
-    definition.type === 'elevation_gain' ||
-    definition.type.startsWith('power_'),
-);
+const DETAIL_BEST_EFFORT_DEFINITIONS = [...BEST_EFFORT_DEFINITIONS.values()];
 
 export type ActivityServiceDeps = Pick<
   BaseServiceDeps,
@@ -902,21 +918,7 @@ export class ActivityService {
   }
 
   listRecent(
-    {
-      cursor,
-      limit = 50,
-      search,
-      tags: tagQuery,
-      tagMatch = 'any',
-      track,
-    }: {
-      cursor?: string;
-      limit?: number;
-      search?: string;
-      tags?: string;
-      tagMatch?: 'any' | 'all';
-      track?: 'none';
-    },
+    { cursor, limit = 50, search, tags: tagQuery, tagMatch = 'any', track }: ActivityListOptions,
     userId?: string,
     feedUserId?: string,
   ) {
@@ -965,27 +967,13 @@ export class ActivityService {
     });
   }
 
-  feed(
-    viewerId: string,
-    query: { cursor?: string; limit?: number; search?: string; tags?: string; tagMatch?: 'any' | 'all' },
-  ) {
+  feed(viewerId: string, query: ActivityListOptions) {
     return Effect.gen(this, function* () {
       return yield* this.decorateSocialActivities(yield* this.listRecent(query, viewerId, viewerId), viewerId);
     });
   }
 
-  profileActivities(
-    viewerId: string,
-    targetId: string,
-    query: {
-      cursor?: string;
-      limit?: number;
-      search?: string;
-      tags?: string;
-      tagMatch?: 'any' | 'all';
-      track?: 'none';
-    },
-  ) {
+  profileActivities(viewerId: string, targetId: string, query: ActivityListOptions) {
     return Effect.gen(this, function* () {
       if (!(yield* this.socialRepository.canViewUser(viewerId, targetId))) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
@@ -1033,7 +1021,7 @@ export class ActivityService {
           ? {
               activityId: row.activity_id,
               activityName: row.name,
-              startedAt: this.toIsoString(row.started_at),
+              startedAt: isoString(row.started_at),
               value: row.value,
             }
           : null;
@@ -1105,7 +1093,7 @@ export class ActivityService {
                 valueKind,
                 value: row.value,
                 activityId: row.activity_id,
-                startedAt: this.toIsoString(row.started_at),
+                startedAt: isoString(row.started_at),
               },
             ]
           : [];
@@ -1143,7 +1131,7 @@ export class ActivityService {
             activityId: row.activity_id,
             activityName: row.name,
             sport: row.sport,
-            startedAt: this.toIsoString(row.started_at),
+            startedAt: isoString(row.started_at),
             elapsedTime: row.elapsed_time,
             value: row.value,
             overallRank: row.overall_rank,
@@ -1233,19 +1221,7 @@ export class ActivityService {
     });
   }
 
-  updateById(
-    id: string,
-    userId?: string,
-    input: {
-      name?: string | null;
-      description?: string | null;
-      sport?: ActivityType;
-      startedAt?: Date;
-      excludeFromRankings?: boolean;
-      mapType?: ActivityMapType | null;
-      tags?: ActivityTag[];
-    } = {},
-  ) {
+  updateById(id: string, userId?: string, input: ActivityChanges = {}) {
     return Effect.gen(this, function* () {
       const updated = yield* inTransaction(this.databaseRepository, (transaction) =>
         this.updateByIdInTransaction(id, userId, input, transaction),
@@ -1262,16 +1238,7 @@ export class ActivityService {
   updateByIdInTransaction(
     id: string,
     userId: string | undefined,
-    input: {
-      name?: string | null;
-      description?: string | null;
-      sport?: ActivityType;
-      startedAt?: Date;
-      excludeFromRankings?: boolean;
-      mapType?: ActivityMapType | null;
-      tags?: ActivityTag[];
-      expectedRevision?: number;
-    },
+    input: ActivityChanges & { expectedRevision?: number },
     transaction: KondisTransaction,
   ) {
     return Effect.gen(this, function* () {
@@ -1296,7 +1263,7 @@ export class ActivityService {
       if (input.sport !== undefined && input.sport !== current.sport) {
         mapped.sport = input.sport;
       }
-      if (input.startedAt !== undefined && input.startedAt.getTime() !== this.toDate(current.started_at).getTime()) {
+      if (input.startedAt !== undefined && input.startedAt.getTime() !== new Date(current.started_at).getTime()) {
         mapped.started_at = input.startedAt;
       }
       if (input.excludeFromRankings !== undefined && input.excludeFromRankings !== current.exclude_from_rankings) {
@@ -1395,14 +1362,6 @@ export class ActivityService {
     return trackGeoJson ? (JSON.parse(trackGeoJson) as { type: 'LineString'; coordinates: [number, number][] }) : null;
   }
 
-  private toIsoString(value: Timestamp): string {
-    return this.toDate(value).toISOString();
-  }
-
-  private toDate(value: Timestamp): Date {
-    return value instanceof Date ? value : new Date(value);
-  }
-
   private topBestEffortsForActivities(activities: ActivityListRecord[]) {
     return Effect.gen(this, function* () {
       const activityIds = new Set(activities.map(({ id }) => id));
@@ -1439,35 +1398,13 @@ export class ActivityService {
           efforts
             .sort((left, right) => {
               const leftIsPower = left.type.startsWith('power_');
-              const rightIsPower = right.type.startsWith('power_');
-              if (leftIsPower !== rightIsPower) {
+              if (leftIsPower !== right.type.startsWith('power_')) {
                 return leftIsPower ? -1 : 1;
               }
-              if (leftIsPower && rightIsPower) {
-                const leftDefinition = BEST_EFFORT_DEFINITIONS.get(left.type);
-                const rightDefinition = BEST_EFFORT_DEFINITIONS.get(right.type);
-                const leftDuration = leftDefinition && 'duration' in leftDefinition ? leftDefinition.duration : 0;
-                const rightDuration = rightDefinition && 'duration' in rightDefinition ? rightDefinition.duration : 0;
-                return (
-                  rightDuration - leftDuration || left.overallRank - right.overallRank || left.yearRank - right.yearRank
-                );
-              }
-              const leftDefinition = BEST_EFFORT_DEFINITIONS.get(left.type);
-              const rightDefinition = BEST_EFFORT_DEFINITIONS.get(right.type);
-              const leftDistance =
-                leftDefinition && 'distance' in leftDefinition
-                  ? leftDefinition.distance
-                  : left.type === 'longest_ride'
-                    ? Infinity
-                    : 0;
-              const rightDistance =
-                rightDefinition && 'distance' in rightDefinition
-                  ? rightDefinition.distance
-                  : right.type === 'longest_ride'
-                    ? Infinity
-                    : 0;
               return (
-                rightDistance - leftDistance || left.overallRank - right.overallRank || left.yearRank - right.yearRank
+                bestEffortSize(right.type) - bestEffortSize(left.type) ||
+                left.overallRank - right.overallRank ||
+                left.yearRank - right.yearRank
               );
             })
             .filter((effort) => {
@@ -1486,7 +1423,7 @@ export class ActivityService {
   }
 
   private encodeActivityCursor(startedAt: Timestamp, id: string): string {
-    return encodeCursor(JSON.stringify([this.toIsoString(startedAt), id]));
+    return encodeCursor(JSON.stringify([isoString(startedAt), id]));
   }
 
   private decodeActivityCursor(cursor: string): Effect.Effect<{ startedAt: Date; id: string }, BadRequestError> {

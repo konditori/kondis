@@ -3,7 +3,6 @@ import type { Job, JobInsert, JobResult } from 'pg-boss';
 import { PgBoss, fromKysely } from 'pg-boss';
 
 import { JOB_SCHEMA } from 'src/constants';
-import type { ConfigRepository } from 'src/contracts/config.repository';
 import { JobRepository, type QueueJobOptions, type TakeQueuedOptions } from 'src/contracts/job.repository';
 import { JobName, JobStatus, QueueName } from 'src/enum';
 import {
@@ -20,6 +19,7 @@ import {
   getJobOptions as getSharedJobOptions,
 } from 'src/jobs/job-semantics';
 import { Logger } from 'src/logger';
+import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { JobCounts, JobHistoryEntry, JobHistoryStatus, JobItem, type JobOf } from 'src/types/jobs';
 import { asErrorMessage } from 'src/utils/misc';
 
@@ -69,7 +69,7 @@ export class PgBossJobRepository extends JobRepository {
   private pauseChanges = 0;
 
   constructor(
-    private readonly config: Pick<ConfigRepository, 'database'>,
+    private readonly config: Pick<EnvConfigRepository, 'database'>,
     private readonly consumeJobs: boolean,
     private readonly logger: Pick<Logger, 'error' | 'log' | 'verbose' | 'warn'> = new Logger(PgBossJobRepository.name),
   ) {

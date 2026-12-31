@@ -59,7 +59,6 @@ export const ActivityUnfinishedVideoSchema = ActivityVideoUploadSchema.extend({
 export const ActivityUnfinishedVideoListSchema = z.array(ActivityUnfinishedVideoSchema);
 
 export type ActivityImageDto = z.output<typeof ActivityImageSchema>;
-export type ActivityImageListDto = z.output<typeof ActivityImageListSchema>;
 export type ActivityImageUpdateDto = z.output<typeof ActivityImageUpdateSchema>;
 export type ActivityVideoCreateDto = z.output<typeof ActivityVideoCreateSchema>;
 export type ActivityVideoUploadDto = z.output<typeof ActivityVideoUploadSchema>;

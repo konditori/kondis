@@ -1,9 +1,5 @@
 import { Deferred, Effect, Exit, Fiber, Option, Schema } from 'effect';
-import {
-  JOB_DELIVERY_MESSAGE_VERSION,
-  type JobDeliveryEnvelope,
-  type QueueRepository,
-} from 'src/contracts/queue.repository';
+import { JOB_DELIVERY_MESSAGE_VERSION, type JobDeliveryEnvelope } from 'src/contracts/queue.repository';
 import type { RealtimeRepository } from 'src/contracts/realtime.repository';
 import { effectRepository, fromPromise, squashCause, type EffectRepository } from 'src/effect';
 import { JobName, QueueName } from 'src/enum';
@@ -17,6 +13,7 @@ import {
   type CloudJobConsumer,
 } from 'src/jobs/job-semantics';
 import type { QueueWaker } from 'src/jobs/queue-waker';
+import type { CloudflareQueueRepository } from 'src/repositories/cloudflare/cloudflare-queue.repository';
 import type {
   ClaimedJob,
   DispatchClaim,
@@ -83,7 +80,7 @@ export type QueueRunResult = {
   more: boolean;
 };
 export type PostgresJobServiceOptions = {
-  publisher?: QueueRepository;
+  publisher?: Pick<CloudflareQueueRepository, 'publishBatch'>;
   realtime?: RealtimeRepository;
   takeout?: Pick<TakeoutRepository, 'failJobItem'>;
   uploads?: Pick<UploadRepository, 'failPending' | 'failRequest'>;
@@ -124,14 +121,13 @@ export class PostgresJobService {
     this.jobs = effectRepository(jobs);
   }
 
-  dispatchUnpublishedJobs(limit = MAX_DISPATCH_BATCH_SIZE): Effect.Effect<number, AppError> {
+  dispatchUnpublishedJobs(): Effect.Effect<number, AppError> {
     return Effect.gen(this, function* () {
       const publisher = this.options.publisher;
       if (!publisher) {
         return yield* Effect.die(new Error('A queue repository is required to dispatch jobs'));
       }
-      const requestedLimit = Number.isFinite(limit) ? Math.trunc(limit) : MAX_DISPATCH_BATCH_SIZE;
-      const claims = yield* this.jobs.claimForDispatch(Math.max(1, Math.min(requestedLimit, MAX_DISPATCH_BATCH_SIZE)));
+      const claims = yield* this.jobs.claimForDispatch(MAX_DISPATCH_BATCH_SIZE);
       const byQueue = new Map<QueueName, DispatchClaim[]>();
       for (const job of claims) {
         const jobs = byQueue.get(job.queue) ?? [];
@@ -260,7 +256,7 @@ export class PostgresJobService {
 
       const run = (job: ClaimedJob) =>
         // A failure here is one of the bookkeeping statements: the job keeps its lease and is retried when it expires.
-        Effect.catchAllCause(this.runClaimed(job), (cause) =>
+        Effect.catchAllCause(this.runClaimed(job, 'run'), (cause) =>
           Effect.sync(() =>
             this.options.logger?.error(`Could not finish job ${job.id}: ${asErrorMessage(squashCause(cause))}`),
           ),
@@ -375,13 +371,7 @@ export class PostgresJobService {
         yield* this.jobs.releaseUnclaimedDelivery(body.jobId, expectedQueue);
         return { action: 'acknowledge', changed: false };
       }
-      if (!this.options.hasHandler(job.name as JobName)) {
-        const message = `No Worker handler registered for job ${job.name}`;
-        yield* this.jobs.failPermanently(job, message);
-        yield* this.failImportItem(job.payload, message);
-        return { action: 'acknowledge', changed: true };
-      }
-      yield* this.process(job, 'delivery');
+      yield* this.runClaimed(job, 'delivery');
       // Retry state is persisted before ack; Queue transport retries must not race job retries.
       return { action: 'acknowledge', changed: true };
     });
@@ -403,9 +393,7 @@ export class PostgresJobService {
   }
 
   notifyJobUpdates(): Effect.Effect<void, AppError> {
-    return Effect.gen(this, function* () {
-      yield* fromPromise(async () => this.options.realtime?.emit('JobUpdated'));
-    });
+    return fromPromise(async () => this.options.realtime?.emit('JobUpdated'));
   }
 
   start(): Effect.Effect<void> {
@@ -495,9 +483,9 @@ export class PostgresJobService {
   }
 
   /**
-  Runs a job taken by a queue run, keeping its lease alive, and records how it ended.
+  Runs a job taken from a delivery or by a queue run, and records how it ended.
   */
-  private runClaimed(job: ClaimedJob): Effect.Effect<void, AppError> {
+  private runClaimed(job: ClaimedJob, source: 'delivery' | 'run'): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
       if (!this.options.hasHandler(job.name as JobName)) {
         const message = `No Worker handler registered for job ${job.name}`;
@@ -505,7 +493,7 @@ export class PostgresJobService {
         yield* this.failImportItem(job.payload, message);
         return;
       }
-      yield* this.process(job, 'run');
+      yield* this.process(job, source);
     });
   }
 

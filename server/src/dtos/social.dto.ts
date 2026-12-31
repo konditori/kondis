@@ -8,13 +8,12 @@ export const SocialUserSchema = z.object({
 });
 export type SocialUser = z.infer<typeof SocialUserSchema>;
 
-export const ActivityEngagementSchema = z.object({
-  activity_id: z.uuid(),
-  like_count: z.number().int().nonnegative(),
-  comment_count: z.number().int().nonnegative(),
-  viewer_liked: z.boolean().nullable(),
-});
-export type ActivityEngagement = z.infer<typeof ActivityEngagementSchema>;
+export type ActivityEngagement = {
+  activity_id: string;
+  like_count: number;
+  comment_count: number;
+  viewer_liked: boolean | null;
+};
 
 export const RelationSchema = z.object({
   following: z.boolean(),
@@ -73,16 +72,5 @@ export const NotificationListSchema = z.object({
 
 export const NotificationsReadSchema = z.object({ markedRead: z.boolean() });
 
-export type PersonDto = z.output<typeof PersonSchema>;
-export type PeopleListDto = z.output<typeof PeopleListSchema>;
-export type RequestDto = z.output<typeof RequestSchema>;
-export type RequestListDto = z.output<typeof RequestListSchema>;
-export type RequestDirectionDto = z.output<typeof RequestDirectionQuerySchema>;
-export type CommentDto = z.output<typeof CommentSchema>;
-export type CommentListDto = z.output<typeof CommentListSchema>;
 export type CommentCreateDto = z.output<typeof CommentCreateSchema>;
 export type CommentUpdateDto = z.output<typeof CommentUpdateSchema>;
-export type LikeStateDto = z.output<typeof LikeStateSchema>;
-export type LikerListDto = z.output<typeof LikerListSchema>;
-export type NotificationListDto = z.output<typeof NotificationListSchema>;
-export type NotificationsReadDto = z.output<typeof NotificationsReadSchema>;

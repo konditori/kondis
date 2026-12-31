@@ -1,14 +1,11 @@
 import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
 import { type PromiseService } from 'src/effect';
 
-import type { ApiEnv } from 'src/api/auth';
+import { requireAdmin, type ApiEnv } from 'src/api/auth';
 import { fileResponse, type FileReader } from 'src/api/file-response';
-import { UserRole } from 'src/enum';
-import { ForbiddenError, NotFoundError } from 'src/errors';
+import { NotFoundError } from 'src/errors';
 import type { UserService } from 'src/services/user.service';
 import { avatarUrl, avatarVersion, smallAvatarPath } from 'src/utils/avatar';
-
-export type { FileReader } from 'src/api/file-response';
 
 export type UserReadRepository = {
   all: () => Promise<Array<{ id: string; avatar_path: string | null; password_hash: string }>>;
@@ -23,6 +20,7 @@ const listUsersRoute = createRoute({
   method: 'get',
   path: '/users',
   operationId: 'UserController_list',
+  middleware: [requireAdmin],
   parameters: [],
   responses: { 200: { description: '' } },
   tags: ['User'],
@@ -86,9 +84,6 @@ export const registerUserAvatarRoute = (
 
 export const registerUserListRoutes = (app: OpenAPIHono<ApiEnv>, users: UserReadRepository): void => {
   app.openapi(listUsersRoute, async (context) => {
-    if (context.get('user').role !== UserRole.Admin) {
-      throw new ForbiddenError({ message: 'Administrator access is required' });
-    }
     const allUsers = await users.all();
     const result = allUsers.map(({ password_hash: _passwordHash, ...user }) => ({
       ...user,

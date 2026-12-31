@@ -137,17 +137,6 @@ export const openArchive = (reader: Reader<unknown>): ZipReader<unknown> =>
   new ZipReader(reader, { checkCrc32: true, strictness: 'strict', useWebWorkers: false });
 
 /**
-Read the archive's manifests and list what to import. Entry payloads stay in the archive until they are needed.
-*/
-export async function scanTakeout(
-  zip: ZipReader<unknown>,
-  limits: TakeoutLimits = TAKEOUT_LIMITS,
-): Promise<ScannedTakeout> {
-  const { files, entries } = await readArchiveEntries(zip, limits);
-  return scanStravaTakeout(files, entries, limits);
-}
-
-/**
 The archive's files, by name, once the archive as a whole is found safe.
 */
 export async function readArchiveEntries(
@@ -274,13 +263,7 @@ function checkEntry(entry: FileEntry, maximum: number, limits: TakeoutLimits): v
   if (entry.uncompressedSize > Math.min(maximum, limits.entryBytes)) {
     throw new Error(`${entry.filename} exceeds the ${mebibytes(Math.min(maximum, limits.entryBytes))} MiB size limit`);
   }
-  const ratio =
-    entry.compressedSize === 0
-      ? entry.uncompressedSize === 0
-        ? 1
-        : Infinity
-      : entry.uncompressedSize / entry.compressedSize;
-  if (ratio > limits.ratio) {
+  if (entry.uncompressedSize > entry.compressedSize * limits.ratio) {
     throw new Error(`${entry.filename} exceeds the ${limits.ratio}:1 compression ratio limit`);
   }
 }
@@ -650,25 +633,12 @@ export function parseCsv(input: string): string[][] {
   if (field.length > 0 || row.length > 0) {
     rows.push([...row, field.replace(/\r$/, '')]);
   }
-  if (rows[0]?.[0]?.codePointAt(0) === 0xfe_ff) {
-    rows[0][0] = rows[0][0].slice(1);
-  }
   return rows;
 }
 
-const clip = (value: string, length: number): string => (value.length > length ? value.slice(0, length) : value);
+export const clip = (value: string, length: number): string => (value.length > length ? value.slice(0, length) : value);
 
 export const extension = (name: string): string => `.${name.split('.').at(-1)?.toLowerCase() ?? ''}`;
-
-export const IMAGE_TYPES: Record<string, string> = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.heic': 'image/heic',
-  '.heif': 'image/heif',
-  '.avif': 'image/avif',
-};
 
 /**
 The sport an export names. Undefined for a name that is missing or not known, such as one in another language, so

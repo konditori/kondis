@@ -1,5 +1,4 @@
 import { Effect } from 'effect';
-import { extname } from 'node:path';
 import type { ImageProcessor } from 'src/contracts/image-processor';
 import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise, squashCause } from 'src/effect';
@@ -15,9 +14,10 @@ import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import type { KondisTransaction } from 'src/types';
 import { JobItem, JobOf } from 'src/types/jobs';
 import { BufferedUploadedFileData } from 'src/types/uploads';
-import { toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
+import { fileExtension, toActivityMediaDto, uploadChunkPaths } from 'src/utils/activity-media';
 import { toActivityDto } from 'src/utils/direct-activity';
 import { isSupportedImage } from 'src/utils/image-ingest';
+import { asErrorMessage } from 'src/utils/misc';
 
 const QUEUE_ALL_PAGE_SIZE = 1000;
 
@@ -26,54 +26,57 @@ export class ActivityImageService extends BaseService {
     deps: BaseServiceDeps,
     private readonly images: ImageProcessor,
     // Takes the videos a takeout staged with its photos.
-    private readonly videos?: Pick<ActivityVideoService, 'queueStaged'>,
+    private readonly videos: Pick<ActivityVideoService, 'queueStaged'>,
   ) {
     super(deps);
   }
 
   upload(activityId: string, file: BufferedUploadedFileData | undefined, caption: string | undefined, userId: string) {
-    return Effect.gen(this, function* () {
-      if (!file) {
-        return yield* Effect.fail(new BadRequestError({ message: 'Missing image upload' }));
-      }
-      if (file.buffer.length > UPLOAD_LIMITS.imageFileBytes) {
-        return yield* Effect.fail(
-          new PayloadTooLargeError({ message: `Image exceeds ${UPLOAD_LIMITS.imageFileBytes} bytes` }),
-        );
-      }
+    return Effect.uninterruptible(
+      Effect.gen(this, function* () {
+        if (!file) {
+          return yield* Effect.fail(new BadRequestError({ message: 'Missing image upload' }));
+        }
+        if (file.buffer.length > UPLOAD_LIMITS.imageFileBytes) {
+          return yield* Effect.fail(
+            new PayloadTooLargeError({ message: `Image exceeds ${UPLOAD_LIMITS.imageFileBytes} bytes` }),
+          );
+        }
 
-      const activity = yield* this.activityRepository.getById(activityId, userId);
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
-      }
-      const checksum = yield* this.cryptoRepository.sha256(file.buffer);
-      const existing = yield* this.mediaRepository.getByActivityChecksum(activity.id, checksum);
-      // A photo that failed to process is processed again from this upload.
-      if (existing && existing.status !== 'failed') {
-        return this.toDto(existing, yield* this.mediaRepository.getFiles(existing.id));
-      }
+        const activity = yield* this.activityRepository.getById(activityId, userId);
+        if (!activity) {
+          return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
+        }
+        const checksum = yield* this.cryptoRepository.sha256(file.buffer);
+        const existing = yield* this.mediaRepository.getByActivityChecksum(activity.id, checksum);
+        // A photo that failed to process is processed again from this upload.
+        if (existing && existing.status !== 'failed') {
+          return toActivityMediaDto(existing, yield* this.mediaRepository.getFiles(existing.id));
+        }
 
-      const storagePath = this.storageRepository.buildTemporaryPath(extname(file.originalname).toLowerCase() || '.bin');
-      yield* this.storageRepository.write(storagePath, file.buffer);
-      const sortOrder = yield* this.mediaRepository.nextSortOrder(activity.id);
-      const [image] = yield* inTransaction(this.databaseRepository, (trx) =>
-        this.queueForActivity(
-          activity.id,
-          [
-            {
-              originalName: file.originalname,
-              storagePath,
-              checksum,
-              caption: caption?.trim() || undefined,
-              sortOrder,
-            },
-          ],
-          trx,
-        ),
-      );
-
-      return this.toDto(image!, []);
-    });
+        const storagePath = this.storageRepository.buildTemporaryPath(fileExtension(file.originalname) || '.bin');
+        yield* this.storageRepository.write(storagePath, file.buffer);
+        return yield* Effect.gen(this, function* () {
+          const sortOrder = yield* this.mediaRepository.nextSortOrder(activity.id);
+          const [image] = yield* inTransaction(this.databaseRepository, (trx) =>
+            this.queueForActivity(
+              activity.id,
+              [
+                {
+                  originalName: file.originalname,
+                  storagePath,
+                  checksum,
+                  caption: caption?.trim() || undefined,
+                  sortOrder,
+                },
+              ],
+              trx,
+            ),
+          );
+          return toActivityMediaDto(image!, []);
+        }).pipe(Effect.onError(() => Effect.ignore(this.storageRepository.delete(storagePath))));
+      }),
+    );
   }
 
   queueForActivity(
@@ -99,18 +102,7 @@ export class ActivityImageService extends BaseService {
         Effect.forEach(stages, (stage) =>
           Effect.gen(this, function* () {
             if (stage.kind === 'video') {
-              if (this.videos) {
-                return yield* this.videos.queueStaged(
-                  activityId,
-                  { ...stage, caption: stage.caption ?? undefined },
-                  trx,
-                );
-              }
-              yield* this.jobRepository.queue(
-                { name: JobName.FileDelete, data: { paths: [stage.storagePath] } },
-                { transaction: trx },
-              );
-              return;
+              return yield* this.videos.queueStaged(activityId, { ...stage, caption: stage.caption ?? undefined }, trx);
             }
             const stored =
               (yield* this.mediaRepository.getByActivityChecksum(activityId, stage.checksum, trx)) ??
@@ -160,12 +152,8 @@ export class ActivityImageService extends BaseService {
       if (!activity || !(yield* this.socialRepository.canViewActivity(activityId, userId))) {
         return yield* Effect.fail(new NotFoundError({ message: `Activity ${activityId} does not exist` }));
       }
-      const rows = yield* this.mediaRepository.listForActivity(activity.id);
-      return yield* Effect.forEach(
-        rows.filter((row) => row.status === 'ready'),
-        (row) => Effect.map(this.mediaRepository.getFiles(row.id), (files) => this.toDto(row, files)),
-        { concurrency: 'unbounded' },
-      );
+      const images = yield* this.mediaRepository.listReadyWithFiles([activity.id]);
+      return images.map((image) => toActivityMediaDto(image, image.files));
     });
   }
 
@@ -183,7 +171,7 @@ export class ActivityImageService extends BaseService {
         caption: input.caption === undefined ? undefined : input.caption?.trim() || null,
         sort_order: input.sortOrder,
       });
-      return this.toDto(updated ?? image, yield* this.mediaRepository.getFiles(imageId));
+      return toActivityMediaDto(updated ?? image, yield* this.mediaRepository.getFiles(imageId));
     });
   }
 
@@ -228,7 +216,6 @@ export class ActivityImageService extends BaseService {
   handleIngest({
     imageId,
     storagePath,
-    originalName: _originalName,
     checksum,
   }: JobOf<JobName.ActivityImageIngest>): Effect.Effect<JobStatus, AppError> {
     return Effect.gen(this, function* () {
@@ -301,10 +288,9 @@ export class ActivityImageService extends BaseService {
       }).pipe(
         Effect.catchAllCause((cause) =>
           Effect.gen(this, function* () {
-            const error = squashCause(cause);
             yield* this.mediaRepository.updateUnlessReady(imageId, {
               status: 'failed',
-              error: error instanceof Error ? error.message : String(error),
+              error: asErrorMessage(squashCause(cause)),
             });
             return yield* Effect.failCause(cause);
           }),
@@ -409,25 +395,17 @@ export class ActivityImageService extends BaseService {
 
   // Open activity screens reload on this, which shows them the new photo. The photo is ready whether or not they hear.
   private announceReady(image: Pick<ActivityImage, 'id' | 'activity_id'>) {
-    return this.announceActivity(image.activity_id).pipe(
+    return Effect.gen(this, function* () {
+      const activity = yield* this.activityRepository.getById(image.activity_id);
+      if (activity) {
+        yield* this.eventRepository.emit('ActivityUpdate', toActivityDto(activity));
+      }
+    }).pipe(
       Effect.catchAllCause((cause) =>
         Effect.sync(() =>
           this.logger.warn(`Could not announce the ready image ${image.id}: ${String(squashCause(cause))}`),
         ),
       ),
     );
-  }
-
-  private announceActivity(activityId: string) {
-    return Effect.gen(this, function* () {
-      const activity = yield* this.activityRepository.getById(activityId);
-      if (activity) {
-        yield* this.eventRepository.emit('ActivityUpdate', toActivityDto(activity));
-      }
-    });
-  }
-
-  private toDto(image: ActivityImage, files: ActivityImageFile[]) {
-    return toActivityMediaDto(image, files);
   }
 }

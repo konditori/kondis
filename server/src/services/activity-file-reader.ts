@@ -5,6 +5,7 @@ import { fromPromise } from 'src/effect';
 import { type InfrastructureError, JobError } from 'src/errors';
 import type { BaseServiceDeps } from 'src/services/base.service';
 import type { FitMessages, ParsedActivity } from 'src/types';
+import { fileExtension } from 'src/utils/activity-media';
 import { parseFitMessages } from 'src/utils/fit';
 import { asErrorMessage } from 'src/utils/misc';
 
@@ -12,7 +13,6 @@ export type ActivityFileReaderDeps = Pick<
   BaseServiceDeps,
   'fitRepository' | 'gpxRepository' | 'tcxRepository' | 'storageRepository'
 >;
-const extname = (path: string): string => path.slice(path.lastIndexOf('.'));
 
 // Format decoding and bounded reads shared by imports and metric recomputation.
 export class ActivityFileReader {
@@ -28,7 +28,7 @@ export class ActivityFileReader {
   }
 
   private decodeMessages(path: string, contents: Buffer): FitMessages {
-    const extension = extname(path).toLowerCase();
+    const extension = fileExtension(path);
     let messages: FitMessages;
 
     switch (extension) {

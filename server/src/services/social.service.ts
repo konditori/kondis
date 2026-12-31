@@ -1,8 +1,20 @@
 import { Effect } from 'effect';
 import type { ActivityCommentEvent } from 'src/contracts/realtime.repository';
+import type { SocialUser } from 'src/dtos/social.dto';
 import { BadRequestError, NotFoundError, type AppError } from 'src/errors';
 import { BaseService } from 'src/services/base.service';
-import { avatarUrl } from 'src/utils/avatar';
+import { toSocialUser } from 'src/utils/social-user';
+
+const toComment = (
+  row: { id: string; body: string; created_at: Date | string; updated_at: Date | string },
+  user: SocialUser,
+): ActivityCommentEvent => ({
+  id: row.id,
+  body: row.body,
+  createdAt: new Date(row.created_at).toISOString(),
+  updatedAt: new Date(row.updated_at).toISOString(),
+  user,
+});
 
 export class SocialService extends BaseService {
   people(viewerId: string, query?: string) {
@@ -77,9 +89,7 @@ export class SocialService extends BaseService {
   }
 
   unfollow(viewerId: string, targetId: string): Effect.Effect<void, AppError> {
-    return Effect.gen(this, function* () {
-      yield* this.socialRepository.unfollow(viewerId, targetId);
-    });
+    return Effect.asVoid(this.socialRepository.unfollow(viewerId, targetId));
   }
 
   requests(viewerId: string, direction: 'incoming' | 'outgoing') {
@@ -88,12 +98,7 @@ export class SocialService extends BaseService {
       return rows.map((row) => ({
         id: row.id,
         createdAt: new Date(row.created_at).toISOString(),
-        user: {
-          id: row.user_id,
-          firstName: row.first_name,
-          lastName: row.last_name,
-          avatarUrl: avatarUrl(row.user_id, row.avatar_path, this.mediaBaseUrl),
-        },
+        user: toSocialUser({ ...row, id: row.user_id }, this.mediaBaseUrl),
       }));
     });
   }
@@ -112,9 +117,7 @@ export class SocialService extends BaseService {
   }
 
   unblock(viewerId: string, targetId: string): Effect.Effect<void, AppError> {
-    return Effect.gen(this, function* () {
-      yield* this.socialRepository.unblock(viewerId, targetId);
-    });
+    return Effect.asVoid(this.socialRepository.unblock(viewerId, targetId));
   }
 
   like(activityId: string, viewerId: string, liked: boolean) {
@@ -149,18 +152,7 @@ export class SocialService extends BaseService {
       const hasMore = rows.length > limit;
       const page = hasMore ? rows.slice(0, limit) : rows;
       return {
-        comments: page.map((row) => ({
-          id: row.id,
-          body: row.body,
-          createdAt: new Date(row.created_at).toISOString(),
-          updatedAt: new Date(row.updated_at).toISOString(),
-          user: {
-            id: row.user_id,
-            firstName: row.first_name,
-            lastName: row.last_name,
-            avatarUrl: avatarUrl(row.user_id, row.avatar_path, this.mediaBaseUrl),
-          },
-        })),
+        comments: page.map((row) => toComment(row, toSocialUser({ ...row, id: row.user_id }, this.mediaBaseUrl))),
         nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null,
       };
     });
@@ -182,13 +174,7 @@ export class SocialService extends BaseService {
         body: body.trim(),
       });
       yield* this.notify(activity.user_id, userId, 'activity_comment', activityId);
-      const comment: ActivityCommentEvent = {
-        id: row.id,
-        body: row.body,
-        createdAt: new Date(row.created_at).toISOString(),
-        updatedAt: new Date(row.updated_at).toISOString(),
-        user,
-      };
+      const comment = toComment(row, user);
       yield* this.eventRepository.emit('ActivityCommentCreated', { id: activityId }, comment);
       return comment;
     });
@@ -207,13 +193,7 @@ export class SocialService extends BaseService {
       if (!user) {
         return yield* Effect.fail(new NotFoundError({ message: 'Person does not exist' }));
       }
-      const updatedComment: ActivityCommentEvent = {
-        id: row.id,
-        body: row.body,
-        createdAt: new Date(row.created_at).toISOString(),
-        updatedAt: new Date(row.updated_at).toISOString(),
-        user,
-      };
+      const updatedComment = toComment(row, user);
       yield* this.eventRepository.emit('ActivityCommentUpdated', { id: activityId }, updatedComment);
       return updatedComment;
     });
@@ -235,12 +215,7 @@ export class SocialService extends BaseService {
         return yield* Effect.fail(new NotFoundError({ message: 'Activity does not exist' }));
       }
       const rows = yield* this.socialRepository.listLikers(activityId, viewerId);
-      return rows.map((user) => ({
-        id: user.id,
-        firstName: user.first_name,
-        lastName: user.last_name,
-        avatarUrl: avatarUrl(user.id, user.avatar_path, this.mediaBaseUrl),
-      }));
+      return rows.map((user) => toSocialUser(user, this.mediaBaseUrl));
     });
   }
 
@@ -261,12 +236,7 @@ export class SocialService extends BaseService {
           activityId: row.activity_id,
           activityName: row.activity_name,
           readAt: row.read_at ? new Date(row.read_at).toISOString() : null,
-          actor: {
-            id: row.actor_id,
-            firstName: row.first_name,
-            lastName: row.last_name,
-            avatarUrl: avatarUrl(row.actor_id, row.avatar_path, this.mediaBaseUrl),
-          },
+          actor: toSocialUser({ ...row, id: row.actor_id }, this.mediaBaseUrl),
         })),
         unreadCount,
       };

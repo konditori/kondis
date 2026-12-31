@@ -39,6 +39,7 @@ import {
   videoChunkPath,
 } from 'src/utils/activity-media';
 import { toActivityDto } from 'src/utils/direct-activity';
+import { asErrorMessage } from 'src/utils/misc';
 import { concatStreams, sha256Stream } from 'src/utils/streams';
 
 // How long to wait before asking about a conversion again: soon at first, then less often. A short clip is converted in
@@ -58,11 +59,6 @@ const ORIGINAL_EXTENSIONS = [...VIDEO_FILE_EXTENSIONS, '.bin'];
 // An id as the database gives it.
 const VIDEO_ID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 
-const describe = (error: unknown): string => {
-  const cause = error && typeof error === 'object' && 'cause' in error ? (error as { cause: unknown }).cause : error;
-  return cause instanceof Error ? cause.message : String(cause);
-};
-
 /**
 Videos on activities. A video arrives in chunks or from a takeout, is put together in storage as its original, and
 is handed to the video processor, which makes an MP4 that plays everywhere and a frame to show before it plays. Jobs
@@ -70,7 +66,8 @@ of the videoProcessing queue move it along; none of them waits for the conversio
 */
 export class ActivityVideoService extends BaseService {
   private readonly rawStorage: StorageRepository;
-  private readonly videoProcessing: boolean;
+  // Whether videos can be added. An API process knows it without converting any videos itself.
+  private readonly enabled: boolean;
 
   constructor(
     deps: BaseServiceDeps,
@@ -78,12 +75,7 @@ export class ActivityVideoService extends BaseService {
   ) {
     super(deps);
     this.rawStorage = deps.storageRepository;
-    this.videoProcessing = deps.videoProcessing ?? Boolean(videos);
-  }
-
-  // Whether videos can be added. An API process knows it without converting any videos itself.
-  get enabled(): boolean {
-    return this.videoProcessing;
+    this.enabled = deps.videoProcessing ?? Boolean(videos);
   }
 
   createUpload(
@@ -227,19 +219,13 @@ export class ActivityVideoService extends BaseService {
   ): Effect.Effect<ActivityImage | undefined, AppError> {
     return Effect.gen(this, function* () {
       const existing = yield* this.mediaRepository.getByActivityChecksum(activityId, stage.checksum, trx);
-      if (existing && existing.status !== 'failed') {
+      const kept = existing && existing.status !== 'failed' ? existing : undefined;
+      if (kept || !this.enabled || stage.size === 0) {
         yield* this.jobRepository.queue(
           { name: JobName.FileDelete, data: { paths: [stage.storagePath] } },
           { transaction: trx },
         );
-        return existing;
-      }
-      if (!this.enabled || stage.size === 0) {
-        yield* this.jobRepository.queue(
-          { name: JobName.FileDelete, data: { paths: [stage.storagePath] } },
-          { transaction: trx },
-        );
-        return;
+        return kept;
       }
       const video =
         existing ??
@@ -322,11 +308,7 @@ export class ActivityVideoService extends BaseService {
         );
         if (probe._tag === 'Left') {
           if (probe.left.cause instanceof UnsupportedVideoError) {
-            yield* this.mediaRepository.update(videoId, {
-              status: 'failed',
-              error: probe.left.cause.message,
-              progress: null,
-            });
+            yield* this.storeFailure(videoId, probe.left.cause.message);
             return JobStatus.Failed;
           }
           return yield* Effect.fail(probe.left);
@@ -382,11 +364,7 @@ export class ActivityVideoService extends BaseService {
         const task: VideoTask | undefined = yield* fromPromise(() => videos.status(videoId));
         if (!task) {
           if (resubmits >= RESUBMIT_LIMIT) {
-            yield* this.mediaRepository.update(videoId, {
-              status: 'failed',
-              progress: null,
-              error: 'The video processor lost the video too many times',
-            });
+            yield* this.storeFailure(videoId, 'The video processor lost the video too many times');
             return JobStatus.Failed;
           }
           // The processor restarted and lost the video: hand it over again from the stored original.
@@ -397,17 +375,13 @@ export class ActivityVideoService extends BaseService {
           return JobStatus.Success;
         }
         if (task.state === 'failed') {
-          yield* this.mediaRepository.update(videoId, { status: 'failed', progress: null, error: task.error });
+          yield* this.storeFailure(videoId, task.error);
           yield* Effect.ignore(fromPromise(() => videos.remove(videoId)));
           return JobStatus.Failed;
         }
-        if (task.state === 'queued' || task.state === 'running') {
+        if (task.state !== 'done') {
           if (polls >= COLLECT_POLL_LIMIT) {
-            yield* this.mediaRepository.update(videoId, {
-              status: 'failed',
-              progress: null,
-              error: 'Converting the video took too long',
-            });
+            yield* this.storeFailure(videoId, 'Converting the video took too long');
             yield* Effect.ignore(fromPromise(() => videos.remove(videoId)));
             return JobStatus.Failed;
           }
@@ -429,9 +403,6 @@ export class ActivityVideoService extends BaseService {
             }),
           );
           return JobStatus.Success;
-        }
-        if (task.state !== 'done') {
-          return JobStatus.Skipped;
         }
         const { result } = task;
         const stored = yield* Effect.forEach(
@@ -535,11 +506,13 @@ export class ActivityVideoService extends BaseService {
     });
   }
 
+  private storeFailure(videoId: string, error: string) {
+    return this.mediaRepository.update(videoId, { status: 'failed', progress: null, error });
+  }
+
   private markFailed<E>(videoId: string, cause: Cause.Cause<E>): Effect.Effect<never, E> {
     return Effect.gen(this, function* () {
-      yield* Effect.ignore(
-        this.mediaRepository.update(videoId, { status: 'failed', progress: null, error: describe(squashCause(cause)) }),
-      );
+      yield* Effect.ignore(this.storeFailure(videoId, asErrorMessage(squashCause(cause))));
       // The job may have failed because the video was deleted, and may not get another try.
       yield* Effect.ignore(this.deleteLeftovers(videoId));
       return yield* Effect.failCause(cause);

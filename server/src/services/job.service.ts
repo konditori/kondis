@@ -1,7 +1,7 @@
 import { Effect, Exit } from 'effect';
 import { squashCause } from 'src/effect';
 import { JobName, JobStatus, ManualJobName, QueueCommand, QueueName } from 'src/enum';
-import { BadRequestError, JobError, type AppError } from 'src/errors';
+import { JobError, type AppError } from 'src/errors';
 import type { JobHandlers } from 'src/jobs/job-handler';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
 import { AllJobStatusResponse, JobItem, QueueStatusReport } from 'src/types/jobs';
@@ -85,10 +85,6 @@ export class JobService extends BaseService {
         case QueueCommand.ClearFailed: {
           yield* this.jobRepository.clearFailed(queue);
           break;
-        }
-
-        default: {
-          return yield* Effect.fail(new BadRequestError({ message: `Invalid queue command: ${String(command)}` }));
         }
       }
 

@@ -44,7 +44,6 @@ export const newApiDependencies = (overrides: ApiDependencyOverrides = {}): ApiD
     files: { ...overrides.files },
     jobs: { ...overrides.jobs },
     liveActivities: { ...overrides.liveActivities },
-    server: { ...overrides.server },
     sessions: { ...newApiSessions(), ...overrides.sessions },
     social: { ...overrides.social },
     strength: { ...overrides.strength },

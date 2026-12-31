@@ -144,12 +144,6 @@ describe('JobService', () => {
       expect(report.queueStatus.paused).toBe(true);
       expect(report.jobCounts.total).toBe(0);
     });
-
-    it('rejects a command it does not recognise', async () => {
-      await expect(makeService().handleCommand(QueueName.Storage, 'detonate' as QueueCommand)).rejects.toThrow(
-        /Invalid queue command/,
-      );
-    });
   });
 
   describe('status', () => {

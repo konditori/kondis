@@ -1,6 +1,7 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 
 import type { ApiEnv } from 'src/api/auth';
+import type { FileReader } from 'src/api/file-response';
 import {
   registerActivityReadOnlyRoutes,
   registerActivityReadRoutes,
@@ -16,12 +17,7 @@ import { registerActivityVideoRoutes, type ActivityVideoRouteService } from 'src
 import { registerAuthRoutes, type AuthRouteService } from 'src/api/routes/auth';
 import { registerCapabilitiesRoutes } from 'src/api/routes/capabilities';
 import { registerExportRoutes, type ExportRouteService } from 'src/api/routes/export';
-import {
-  registerJobCreateRoute,
-  registerJobReadRoutes,
-  registerJobRoutes,
-  type JobRouteService,
-} from 'src/api/routes/job';
+import { registerJobReadRoutes, registerJobRoutes, type JobRouteService } from 'src/api/routes/job';
 import {
   registerLiveActivityReadRoutes,
   registerLiveActivityRoutes,
@@ -40,17 +36,11 @@ import {
   type StrengthReadService,
   type StrengthRouteService,
 } from 'src/api/routes/strength';
-import {
-  registerActivityUploadRoute,
-  registerTakeoutImportRoutes,
-  registerUploadRoutes,
-  type UploadRouteService,
-} from 'src/api/routes/upload';
+import { registerUploadRoutes, type UploadRouteService } from 'src/api/routes/upload';
 import {
   registerUserAvatarRoute,
   registerUserListRoutes,
   registerUserReadRoutes,
-  type FileReader,
   type UserAvatarService,
   type UserReadRepository,
 } from 'src/api/routes/user';
@@ -60,7 +50,7 @@ import {
   type UserCreationService,
   type UserMutationService,
 } from 'src/api/routes/user-mutations';
-import type { ConfigRepository } from 'src/contracts/config.repository';
+import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import type { UploadReader } from 'src/types';
 
 export type ApiRouteGroups = {
@@ -70,13 +60,15 @@ export type ApiRouteGroups = {
   // Whether the server converts videos. Without it, whether activityVideos is there.
   videos?: boolean;
   auth: AuthRouteService & UserCreationService;
-  config: Pick<ConfigRepository, 'registrationEnabled' | 'trustProxyHeaders' | 'runsOnCloudflare' | 'webProxySecret'>;
+  config: Pick<
+    EnvConfigRepository,
+    'registrationEnabled' | 'trustProxyHeaders' | 'runsOnCloudflare' | 'webProxySecret'
+  >;
   // Exports need storage that keeps their parts; deployments without it leave the routes out.
   exports?: ExportRouteService;
   files: FileReader;
   jobs: JobRouteService;
   liveActivities: LiveActivityRouteService;
-  sessions: import('src/api/auth').ApiSessionLookup;
   social: SocialReadService & SocialMutationService;
   strava: StravaRouteService;
   strength: StrengthRouteService;
@@ -85,8 +77,6 @@ export type ApiRouteGroups = {
   userService: UserAvatarService & UserMutationService;
   users: UserReadRepository;
 };
-
-export type ApiRouteGroup = (app: OpenAPIHono<ApiEnv>, dependencies: ApiRouteGroups) => void;
 
 export type WorkerPortableRouteDependencies = {
   activities: ActivityReadService & SocialActivityReadService;
@@ -97,10 +87,6 @@ export type WorkerPortableRouteDependencies = {
   social: SocialReadService;
   strength: StrengthReadService;
   users: UserReadRepository;
-};
-
-export type WorkerQueueMutationDependencies = {
-  jobs: Pick<JobRouteService, 'create'>;
 };
 
 export type WorkerStorageRouteDependencies = {
@@ -125,13 +111,6 @@ export const registerWorkerPortableRouteGroups = (
   registerStrengthReadRoutes(app, dependencies.strength);
 };
 
-export const registerWorkerQueueMutationRoutes = (
-  app: OpenAPIHono<ApiEnv>,
-  dependencies: WorkerQueueMutationDependencies,
-): void => {
-  registerJobCreateRoute(app, dependencies.jobs);
-};
-
 export const registerWorkerStorageReadRouteGroups = (
   app: OpenAPIHono<ApiEnv>,
   dependencies: WorkerStorageRouteDependencies,
@@ -152,33 +131,11 @@ export const registerWorkerStorageMutationRouteGroups = (
   registerUserProfileMutationRoutes(app, dependencies.userService, dependencies.uploads);
 };
 
-export const registerWorkerActivityUploadRoute = (
-  app: OpenAPIHono<ApiEnv>,
-  dependencies: Pick<WorkerStorageRouteDependencies, 'uploads' | 'uploadService'>,
-): void => {
-  registerActivityUploadRoute(app, dependencies.uploadService, dependencies.uploads);
-};
-
-export const registerWorkerTakeoutImportRoutes = (
-  app: OpenAPIHono<ApiEnv>,
-  dependencies: Pick<WorkerStorageRouteDependencies, 'uploads' | 'uploadService'>,
-): void => {
-  registerTakeoutImportRoutes(app, dependencies.uploadService);
-};
-
-export const registerWorkerStorageRouteGroups = (
-  app: OpenAPIHono<ApiEnv>,
-  dependencies: WorkerStorageRouteDependencies,
-): void => {
-  registerWorkerStorageReadRouteGroups(app, dependencies);
-  registerWorkerStorageMutationRouteGroups(app, dependencies);
-};
-
 type RouteGroupOptions = {
   auth?: Parameters<typeof registerAuthRoutes>[3];
 };
 
-export const registerPortableRouteGroups = (
+export const registerAllRouteGroups = (
   app: OpenAPIHono<ApiEnv>,
   dependencies: ApiRouteGroups,
   { auth }: RouteGroupOptions = {},
@@ -191,14 +148,6 @@ export const registerPortableRouteGroups = (
   registerJobRoutes(app, dependencies.jobs);
   registerLiveActivityRoutes(app, dependencies.liveActivities);
   registerStrengthRoutes(app, dependencies.strength);
-};
-
-export const registerAllRouteGroups = (
-  app: OpenAPIHono<ApiEnv>,
-  dependencies: ApiRouteGroups,
-  options?: RouteGroupOptions,
-): void => {
-  registerPortableRouteGroups(app, dependencies, options);
   registerActivityImageRoutes(app, dependencies.activityImages, dependencies.uploads, dependencies.files);
   if (dependencies.activityVideos) {
     registerActivityVideoRoutes(app, dependencies.activityVideos);

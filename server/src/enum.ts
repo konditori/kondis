@@ -113,11 +113,6 @@ export enum TakeoutImportItemTerminalStatus {
   Duplicate = 'duplicate',
 }
 
-export enum DeployTarget {
-  Local = 'local',
-  Cloudflare = 'cloudflare',
-}
-
 export enum AverageMetric {
   None = 'none',
   Pace = 'pace',

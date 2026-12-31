@@ -115,6 +115,30 @@ const DEFAULT_PREFERENCES: StrengthPreferencesDto = {
 
 const iso = (value: Date | string) => new Date(value).toISOString();
 const isoOrNull = (value: Date | string | null) => (value === null ? null : iso(value));
+
+const failOnTakenName = <A>(name: string | undefined, save: Effect.Effect<A, AppError>) =>
+  Effect.catchIf(
+    save,
+    (error) => isUniqueViolation(error),
+    () => Effect.fail(new ConflictError({ message: `You already have an exercise called ${name}` })),
+  );
+
+const toSetValues = (
+  set: Pick<
+    StrengthSet,
+    'kind' | 'weight_kg' | 'entered_unit' | 'reps' | 'duration_seconds' | 'distance_m' | 'rpe' | 'rir' | 'failed'
+  >,
+) => ({
+  kind: set.kind,
+  weightKg: set.weight_kg,
+  enteredUnit: set.entered_unit,
+  reps: set.reps,
+  durationSeconds: set.duration_seconds,
+  distanceM: set.distance_m,
+  rpe: set.rpe,
+  rir: set.rir,
+  failed: set.failed,
+});
 const workoutLocation = (workout: Pick<StrengthWorkout, 'latitude' | 'longitude'>): GeoPoint | null =>
   workout.latitude === null || workout.longitude === null
     ? null
@@ -289,12 +313,7 @@ export class StrengthService extends BaseService {
           category: input.category,
           unilateral: input.unilateral,
         })
-        .pipe(
-          Effect.catchIf(
-            (error) => isUniqueViolation(error),
-            () => Effect.fail(new ConflictError({ message: `You already have an exercise called ${input.name}` })),
-          ),
-        );
+        .pipe((save) => failOnTakenName(input.name, save));
       return yield* this.getExerciseDto(userId, id);
     });
   }
@@ -310,12 +329,7 @@ export class StrengthService extends BaseService {
           unilateral: input.unilateral,
           ...(input.archived !== undefined && { archived_at: input.archived ? new Date() : null }),
         })
-        .pipe(
-          Effect.catchIf(
-            (error) => isUniqueViolation(error),
-            () => Effect.fail(new ConflictError({ message: `You already have an exercise called ${input.name}` })),
-          ),
-        );
+        .pipe((save) => failOnTakenName(input.name, save));
       if (!updated) {
         return yield* Effect.fail(new NotFoundError({ message: 'Only your own exercises can be changed' }));
       }
@@ -553,20 +567,8 @@ export class StrengthService extends BaseService {
             name,
             status: 'active',
             started_at: startedAt,
-            ended_at: null,
-            paused_at: null,
-            rest_started_at: null,
-            rest_ends_at: null,
             routine_id: input.routineId ?? null,
             live_activity_id: liveActivity.id,
-            activity_id: null,
-            bodyweight_kg: null,
-            feeling: null,
-            sleep: null,
-            calories: null,
-            stress: null,
-            notes: null,
-            summary: null,
             timezone_offset_minutes: input.timezoneOffsetMinutes,
           });
           const blocks = seed.blocks.map((block) => ({ ...block, workout_id: created.id }));
@@ -1028,12 +1030,7 @@ export class StrengthService extends BaseService {
       );
       // Also when every workout was already there: an earlier try may have written them and then stopped.
       if (inserted + duplicates > 0) {
-        yield* inTransaction(this.databaseRepository, (trx) =>
-          Effect.gen(this, function* () {
-            yield* this.strength.lockHistory(trx, userId);
-            yield* this.recomputeAllRecords(trx, userId);
-          }),
-        );
+        yield* this.handleRecordsRecompute({ userId });
       }
       yield* progress({ status: 'completed', processed: imported.length, duplicates });
       return inserted === 0 ? JobStatus.Skipped : JobStatus.Success;
@@ -1269,7 +1266,7 @@ export class StrengthService extends BaseService {
       const takeout = parseStrengthTakeout(JSON.parse(raw.toString('utf8')) as StagedStrengthTakeout);
       const hadPreferences = (yield* this.strength.getPreferences(userId)) !== undefined;
       const exercises = yield* this.importTakeoutExercises(userId, takeout, !hadPreferences);
-      const routines = yield* this.importTakeoutRoutines(userId, takeout.routines, exercises.resolved);
+      const routines = yield* this.importTakeoutRoutines(userId, takeout.routines, exercises);
       if (!hadPreferences && takeout.general) {
         yield* Effect.catchAll(this.updatePreferences(userId, takeout.general), (error) =>
           Effect.sync(() => this.logger.warn(`Strength takeout settings not imported: ${String(error)}`)),
@@ -1280,17 +1277,12 @@ export class StrengthService extends BaseService {
         userId,
         takeout.workouts
           .filter((workout) => workout.status === 'finished' && workout.ended_at)
-          .map((workout) => this.takeoutWorkoutRows(userId, workout, exercises.forBlock, routines)),
+          .map((workout) => this.takeoutWorkoutRows(userId, workout, exercises, routines)),
         { isolateFailures: true },
       );
       // Also when every workout was already there: an earlier try may have written them and then stopped.
       if (inserted + duplicates > 0) {
-        yield* inTransaction(this.databaseRepository, (trx) =>
-          Effect.gen(this, function* () {
-            yield* this.strength.lockHistory(trx, userId);
-            yield* this.recomputeAllRecords(trx, userId);
-          }),
-        );
+        yield* this.handleRecordsRecompute({ userId });
       }
       yield* this.storageRepository.delete(storagePath);
       this.logger.log(
@@ -1386,10 +1378,7 @@ export class StrengthService extends BaseService {
           });
         }
       }
-      return {
-        resolved,
-        forBlock: (block: TakeoutWorkout['exercises'][number]) => resolved.get(block.exercise_id)!,
-      };
+      return resolved;
     });
   }
 
@@ -1433,95 +1422,93 @@ export class StrengthService extends BaseService {
   private takeoutWorkoutRows(
     userId: string,
     workout: TakeoutWorkout,
-    exerciseFor: (block: TakeoutWorkout['exercises'][number]) => { id: string; name: string },
+    exercises: ReadonlyMap<string, { id: string; name: string }>,
     routines: ReadonlyMap<string, string>,
   ): ImportedWorkoutRows {
-    {
-      const id = crypto.randomUUID();
-      const startedAt = new Date(workout.started_at);
-      const endedAt = new Date(workout.ended_at!);
-      const blocks: StrengthBlock[] = [];
-      const sets: StrengthSet[] = [];
-      const namesById = new Map<string, string>();
-      const supersets = new Map<string, string>();
-      for (const block of workout.exercises.toSorted((a, b) => a.position - b.position)) {
-        const exercise = exerciseFor(block);
-        namesById.set(exercise.id, exercise.name);
-        if (block.superset_key && !supersets.has(block.superset_key)) {
-          supersets.set(block.superset_key, crypto.randomUUID());
-        }
-        const blockId = crypto.randomUUID();
-        blocks.push({
-          id: blockId,
-          workout_id: id,
-          exercise_id: exercise.id,
-          position: blocks.length + 1,
-          superset_key: block.superset_key ? supersets.get(block.superset_key)! : null,
-          rest_seconds: block.rest_s,
-          note: block.note,
-          client_updated_at: endedAt,
-        });
-        for (const set of block.sets.toSorted((a, b) => a.position - b.position)) {
-          sets.push(
-            newSet(blockId, sets.length + 1, endedAt, {
-              kind: set.kind,
-              weight_kg: set.weight_kg,
-              entered_unit: set.entered_unit,
-              reps: set.reps,
-              duration_seconds: set.duration_s,
-              distance_m: set.distance_m,
-              rpe: set.rpe,
-              rir: set.rir,
-              failed: set.failed,
-              max_reps: set.max_reps,
-              note: set.note,
-              completed_at: set.completed_at === null ? null : new Date(set.completed_at),
-              target_weight_kg: set.target_weight_kg,
-              target_reps: set.target_reps,
-              target_rpe: set.target_rpe,
-            }),
-          );
-        }
+    const id = crypto.randomUUID();
+    const startedAt = new Date(workout.started_at);
+    const endedAt = new Date(workout.ended_at!);
+    const blocks: StrengthBlock[] = [];
+    const sets: StrengthSet[] = [];
+    const namesById = new Map<string, string>();
+    const supersets = new Map<string, string>();
+    for (const block of workout.exercises.toSorted((a, b) => a.position - b.position)) {
+      const exercise = exercises.get(block.exercise_id)!;
+      namesById.set(exercise.id, exercise.name);
+      if (block.superset_key && !supersets.has(block.superset_key)) {
+        supersets.set(block.superset_key, crypto.randomUUID());
       }
-      const ordered = orderSets(blocks, sets);
-      const durationSeconds = activeSeconds(startedAt, endedAt, workout.paused_s, null);
-      const activity = this.workoutActivityRows(userId, {
+      const blockId = crypto.randomUUID();
+      blocks.push({
+        id: blockId,
+        workout_id: id,
+        exercise_id: exercise.id,
+        position: blocks.length + 1,
+        superset_key: block.superset_key ? supersets.get(block.superset_key)! : null,
+        rest_seconds: block.rest_s,
+        note: block.note,
+        client_updated_at: endedAt,
+      });
+      for (const set of block.sets.toSorted((a, b) => a.position - b.position)) {
+        sets.push(
+          newSet(blockId, sets.length + 1, endedAt, {
+            kind: set.kind,
+            weight_kg: set.weight_kg,
+            entered_unit: set.entered_unit,
+            reps: set.reps,
+            duration_seconds: set.duration_s,
+            distance_m: set.distance_m,
+            rpe: set.rpe,
+            rir: set.rir,
+            failed: set.failed,
+            max_reps: set.max_reps,
+            note: set.note,
+            completed_at: set.completed_at === null ? null : new Date(set.completed_at),
+            target_weight_kg: set.target_weight_kg,
+            target_reps: set.target_reps,
+            target_rpe: set.target_rpe,
+          }),
+        );
+      }
+    }
+    const ordered = orderSets(blocks, sets);
+    const durationSeconds = activeSeconds(startedAt, endedAt, workout.paused_s, null);
+    const activity = this.workoutActivityRows(userId, {
+      name: workout.name,
+      notes: workout.notes,
+      startedAt,
+      endedAt,
+      durationSeconds,
+      timezoneOffsetMinutes: workout.timezone_offset_minutes,
+      location: workout.location,
+    });
+    return {
+      ...activity,
+      startedAt,
+      workout: {
+        id,
+        user_id: userId,
+        status: 'finished',
         name: workout.name,
         notes: workout.notes,
-        startedAt,
-        endedAt,
-        durationSeconds,
-        timezoneOffsetMinutes: workout.timezone_offset_minutes,
-        location: workout.location,
-      });
-      return {
-        ...activity,
-        startedAt,
-        workout: {
-          id,
-          user_id: userId,
-          status: 'finished',
-          name: workout.name,
-          notes: workout.notes,
-          started_at: startedAt,
-          ended_at: endedAt,
-          paused_seconds: workout.paused_s,
-          routine_id: workout.routine_id === null ? null : (routines.get(workout.routine_id) ?? null),
-          bodyweight_kg: workout.bodyweight_kg,
-          feeling: workout.feeling,
-          sleep: workout.sleep,
-          stress: workout.stress,
-          calories: workout.calories_kcal,
-          timezone_offset_minutes: workout.timezone_offset_minutes,
-          latitude: workout.location?.latitude ?? null,
-          longitude: workout.location?.longitude ?? null,
-          activity_id: activity.activity.activity.id!,
-          summary: buildSummary(ordered, namesById, durationSeconds, 0),
-        },
-        blocks,
-        sets: positioned(ordered),
-      };
-    }
+        started_at: startedAt,
+        ended_at: endedAt,
+        paused_seconds: workout.paused_s,
+        routine_id: workout.routine_id === null ? null : (routines.get(workout.routine_id) ?? null),
+        bodyweight_kg: workout.bodyweight_kg,
+        feeling: workout.feeling,
+        sleep: workout.sleep,
+        stress: workout.stress,
+        calories: workout.calories_kcal,
+        timezone_offset_minutes: workout.timezone_offset_minutes,
+        latitude: workout.location?.latitude ?? null,
+        longitude: workout.location?.longitude ?? null,
+        activity_id: activity.activity.activity.id!,
+        summary: buildSummary(ordered, namesById, durationSeconds, 0),
+      },
+      blocks,
+      sets: positioned(ordered),
+    };
   }
 
   handleRecordsRecompute({ userId }: JobOf<JobName.StrengthRecordsRecompute>): Effect.Effect<JobStatus, AppError> {
@@ -1717,16 +1704,8 @@ export class StrengthService extends BaseService {
       const blocks: LiveWorkoutViewDto['blocks'] = [];
       for (const set of ordered) {
         const view = {
-          kind: set.kind,
-          weightKg: set.weight_kg,
-          enteredUnit: set.entered_unit,
-          reps: set.reps,
-          durationSeconds: set.duration_seconds,
-          distanceM: set.distance_m,
-          failed: set.failed,
+          ...toSetValues(set),
           maxReps: set.max_reps,
-          rpe: set.rpe,
-          rir: set.rir,
           records: recordsBySet.get(set.id) ?? [],
         };
         const last = blocks.at(-1);
@@ -1778,7 +1757,6 @@ export class StrengthService extends BaseService {
         notes: input.notes,
         position: input.position,
         plan: input.plan,
-        last_used_at: null,
       });
       return this.toRoutine(row);
     });
@@ -2348,15 +2326,7 @@ export class StrengthService extends BaseService {
           .map((set) => ({
             id: set.id,
             position: set.position,
-            kind: set.kind,
-            weightKg: set.weight_kg,
-            enteredUnit: set.entered_unit,
-            reps: set.reps,
-            durationSeconds: set.duration_seconds,
-            distanceM: set.distance_m,
-            rpe: set.rpe,
-            rir: set.rir,
-            failed: set.failed,
+            ...toSetValues(set),
             maxReps: set.max_reps,
             completedAt: isoOrNull(set.completed_at),
             targetWeightKg: set.target_weight_kg,
@@ -2401,17 +2371,7 @@ export class StrengthService extends BaseService {
         session = { exerciseId: set.exercise_id, workoutId: set.workout_id, startedAt: iso(set.started_at), sets: [] };
         sessions.set(key, session);
       }
-      session.sets.push({
-        kind: set.kind,
-        weightKg: set.weight_kg,
-        enteredUnit: set.entered_unit,
-        reps: set.reps,
-        durationSeconds: set.duration_seconds,
-        distanceM: set.distance_m,
-        rpe: set.rpe,
-        rir: set.rir,
-        failed: set.failed,
-      });
+      session.sets.push(toSetValues(set));
     }
     // TypeScript's configured lib does not expose Iterator#toArray yet.
     // eslint-disable-next-line unicorn/prefer-iterator-to-array

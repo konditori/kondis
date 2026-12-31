@@ -5,11 +5,12 @@ import { inTransaction, type TransactionRepository } from 'src/contracts/transac
 import { effectRepository, fromPromise, type EffectRepository } from 'src/effect';
 import { ActivityType } from 'src/enum';
 import { BadRequestError, ConflictError, NotFoundError, type AppError } from 'src/errors';
-import { ensureScope, hash, type Principal, type Scope } from 'src/mcp/context';
+import { ensureScope, type Principal, type Scope } from 'src/mcp/context';
 import type { McpOperationRepository, McpOperationResult } from 'src/repositories/mcp-operation.repository';
 import type { ActivityUploadService } from 'src/services/activity-upload.service';
 import type { ActivityService } from 'src/services/activity.service';
 import type { KondisTransaction } from 'src/types';
+import { sha256Hex } from 'src/utils/hash';
 import { z } from 'zod';
 
 const idempotencyKey = z.string().min(1).max(100);
@@ -65,7 +66,7 @@ export class OperationService {
     execute: (trx: KondisTransaction) => Effect.Effect<McpOperationResult, AppError>,
   ) {
     return Effect.gen(this, function* () {
-      const inputHash = yield* fromPromise(() => hash(JSON.stringify(input)));
+      const inputHash = yield* fromPromise(() => sha256Hex(JSON.stringify(input)));
       return yield* inTransaction(this.transactions, (transaction) =>
         Effect.gen(this, function* () {
           yield* this.operations.configureTransaction(transaction);
@@ -181,8 +182,7 @@ export class OperationService {
         return yield* Effect.fail(new BadRequestError({ message: 'Upload a FIT, GPX or TCX file of at most 20 MiB' }));
       }
       const id = crypto.randomUUID();
-      const digest = yield* fromPromise(() => crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
-      const checksum = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+      const checksum = yield* fromPromise(() => sha256Hex(bytes));
       const path = storage.buildTemporaryPath(extension);
       const expiresAt = yield* Effect.uninterruptible(
         Effect.gen(this, function* () {

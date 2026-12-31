@@ -79,10 +79,6 @@ export const LiveActivityAckSchema = z.object({
   lastSequence: z.number().int().nonnegative(),
 });
 
-export type LiveActivityDto = z.output<typeof LiveActivitySchema>;
 export type LiveActivityCreateDto = z.output<typeof LiveActivityCreateSchema>;
-export type LiveActivityListDto = z.output<typeof LiveActivityListSchema>;
 export type LiveActivityPointsDto = z.output<typeof LiveActivityPointsSchema>;
 export type LiveActivityStateDto = z.output<typeof LiveActivityStateSchema>;
-export type LiveActivityShareDto = z.output<typeof LiveActivityShareSchema>;
-export type LiveActivityAckDto = z.output<typeof LiveActivityAckSchema>;

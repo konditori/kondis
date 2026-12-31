@@ -1,3 +1,5 @@
+import type { z } from '@hono/zod-openapi';
+import type { LiveStrengthProgressSchema, RoutinePlanSchema, WorkoutSummarySchema } from 'src/dtos/strength.dto';
 import type { RecordKind, SetKind } from 'src/strength/calc';
 
 export const EXERCISE_EQUIPMENT = [
@@ -43,25 +45,7 @@ export type StrengthWorkoutStatus = (typeof STRENGTH_WORKOUT_STATUSES)[number];
 /**
 Written once when a workout finishes, so the feed never recomputes it.
 */
-export type StoredWorkoutSummary = {
-  durationSeconds: number;
-  exerciseCount: number;
-  /**
-  Every set checked off, warm-ups and failed sets included.
-  */
-  setCount: number;
-  /**
-  Sets past the warm-up with reps done, failed ones included.
-  */
-  workingSets: number;
-  /**
-  Reps and the weight moved over every set checked off, warm-ups and failed sets included.
-  */
-  reps: number;
-  volumeKg: number;
-  recordCount: number;
-  topSets: { exerciseId: string; exerciseName: string; weightKg: number; reps: number }[];
-};
+export type StoredWorkoutSummary = z.output<typeof WorkoutSummarySchema>;
 
 /**
 A record a finished workout beat, as the activity feed shows it.
@@ -98,59 +82,18 @@ export type ActivityStrengthExercise = {
   yearRank: number | null;
 };
 
-export type RoutinePlanSet = {
-  kind: SetKind;
-  targetReps: number | null;
-  targetWeightKg: number | null;
-  targetRpe: number | null;
-};
+export type RoutinePlan = z.output<typeof RoutinePlanSchema>;
 
-export type RoutinePlan = {
-  blocks: {
-    exerciseId: string;
-    supersetKey: string | null;
-    restSeconds: number | null;
-    note: string | null;
-    sets: RoutinePlanSet[];
-  }[];
-};
+/**
+What followers may see of a workout in progress. Notes, targets and the rest timer stay private. A workout stored by
+an older server lacks the optional fields until its next change.
+*/
+export type LiveStrengthProgress = z.output<typeof LiveStrengthProgressSchema>;
 
 /**
 One mark per planned working set, in the states a follower sees.
 */
-export type ProgressMark = 'open' | 'done' | 'record';
-
-/**
-What followers may see of a workout in progress. Notes, targets and the rest timer stay private.
-*/
-export type LiveStrengthProgress = {
-  workoutId: string;
-  workoutName: string;
-  pausedSeconds: number;
-  pausedAt: string | null;
-  lastSet: {
-    exerciseName: string;
-    weightKg: number | null;
-    enteredUnit: WeightUnit;
-    reps: number | null;
-    kind: SetKind;
-  } | null;
-  setsDone: number;
-  setsPlanned: number;
-  volumeKg: number;
-  exercises: { exerciseId: string; exerciseName: string; marks: ProgressMark[] }[];
-  /**
-  The lifts done so far, as the feed draws those of a finished workout. A workout stored by an older server has none
-  until its next change, and the same goes for the other optional fields.
-  */
-  lifts?: Omit<ActivityStrengthExercise, 'yearRank'>[];
-  /**
-  The unit every weighted set was entered in; left out when they differ or no set had a weight.
-  */
-  weightUnit?: WeightUnit;
-  records: (Pick<ActivityStrengthRecord, 'exerciseName' | 'kind' | 'value'> &
-    Partial<Pick<ActivityStrengthRecord, 'exerciseId' | 'weightKg' | 'reps'>> & { previousValue?: number | null })[];
-};
+export type ProgressMark = LiveStrengthProgress['exercises'][number]['marks'][number];
 
 /**
 Marks the placeholder upload behind a strength workout's activity, so file-based jobs leave it alone.

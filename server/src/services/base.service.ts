@@ -1,5 +1,4 @@
 import type { Effect } from 'effect';
-import type { ConfigRepository } from 'src/contracts/config.repository';
 import type { CryptoRepository } from 'src/contracts/crypto.repository';
 import type { JobRepository } from 'src/contracts/job.repository';
 import type { ArgsOf, EmitEvent, RealtimeRepository } from 'src/contracts/realtime.repository';
@@ -9,6 +8,7 @@ import { effectRepository, type EffectRepository } from 'src/effect';
 import type { InfrastructureError } from 'src/errors';
 import { ConsoleLogger } from 'src/logger';
 import type { ActivityRepository } from 'src/repositories/activity.repository';
+import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import type { FitRepository } from 'src/repositories/fit.repository';
 import type { GpxRepository } from 'src/repositories/gpx.repository';
 import type { LiveActivityRepository } from 'src/repositories/live-activity.repository';
@@ -31,7 +31,7 @@ export type RealtimeEffects = {
 
 export type BaseServiceDeps = {
   activityRepository: ActivityRepository;
-  configRepository: ConfigRepository;
+  configRepository: EnvConfigRepository;
   cryptoRepository: CryptoRepository;
   databaseRepository: TransactionRepository;
   eventRepository: RealtimeRepository;
@@ -57,12 +57,10 @@ export type BaseServiceDeps = {
 
 export class BaseService {
   protected readonly activityRepository: EffectRepository<ActivityRepository>;
-  protected readonly configRepository: ConfigRepository;
-  protected readonly cryptoRepository: EffectRepository<CryptoRepository, 'randomToken' | 'safeEqual' | 'uuid'>;
+  protected readonly configRepository: EnvConfigRepository;
+  protected readonly cryptoRepository: EffectRepository<CryptoRepository, 'randomToken' | 'uuid'>;
   protected readonly databaseRepository: TransactionRepository;
   protected readonly eventRepository: RealtimeEffects;
-  protected readonly fitRepository: FitRepository;
-  protected readonly gpxRepository: GpxRepository;
   protected readonly jobRepository: EffectRepository<JobRepository, 'startsDelayedJobsOnTime'>;
   protected readonly liveActivityRepository: EffectRepository<LiveActivityRepository>;
   protected readonly logger: ConsoleLogger;
@@ -74,18 +72,15 @@ export class BaseService {
   protected readonly socialRepository: EffectRepository<SocialRepository>;
   protected readonly storageRepository: EffectRepository<StorageRepository, StoragePathMethod>;
   protected readonly takeoutRepository: EffectRepository<TakeoutRepository>;
-  protected readonly tcxRepository: TcxRepository;
   protected readonly uploadRepository: EffectRepository<UploadRepository>;
   protected readonly userRepository: EffectRepository<UserRepository>;
 
   constructor(deps: BaseServiceDeps) {
     this.activityRepository = effectRepository(deps.activityRepository);
     this.configRepository = deps.configRepository;
-    this.cryptoRepository = effectRepository(deps.cryptoRepository, { sync: ['randomToken', 'safeEqual', 'uuid'] });
+    this.cryptoRepository = effectRepository(deps.cryptoRepository, { sync: ['randomToken', 'uuid'] });
     this.databaseRepository = deps.databaseRepository;
     this.eventRepository = effectRepository(deps.eventRepository) as unknown as RealtimeEffects;
-    this.fitRepository = deps.fitRepository;
-    this.gpxRepository = deps.gpxRepository;
     this.jobRepository = effectRepository(deps.jobRepository, { sync: ['startsDelayedJobsOnTime'] });
     this.liveActivityRepository = effectRepository(deps.liveActivityRepository);
     this.mediaRepository = effectRepository(deps.mediaRepository);
@@ -96,7 +91,6 @@ export class BaseService {
     this.socialRepository = effectRepository(deps.socialRepository);
     this.storageRepository = effectRepository(deps.storageRepository, { sync: STORAGE_PATH_METHODS });
     this.takeoutRepository = effectRepository(deps.takeoutRepository);
-    this.tcxRepository = deps.tcxRepository;
     this.uploadRepository = effectRepository(deps.uploadRepository);
     this.userRepository = effectRepository(deps.userRepository);
     this.logger = deps.logger.withContext(this.constructor.name);

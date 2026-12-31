@@ -8,10 +8,6 @@ export type JobDeliveryEnvelope = {
   version: typeof JOB_DELIVERY_MESSAGE_VERSION;
 };
 
-export abstract class QueueRepository {
-  abstract publishBatch(queue: QueueName, messages: readonly JobDeliveryEnvelope[]): Promise<void>;
-}
-
 export type JobDelivery = {
   payload: unknown;
   acknowledge: () => void;
