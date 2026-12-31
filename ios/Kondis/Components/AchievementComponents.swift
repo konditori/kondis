@@ -70,7 +70,7 @@ struct AchievementBadge: View {
     let year: Int
 
     var body: some View {
-        let label = bestEffortLabel(effort.type)
+        let label = DetailText.effortLabel(effort.type)
         let rank = BestEffortText.rankText(overallRank: effort.overallRank, yearRank: effort.yearRank, year: year)
             .map { tr($0.key, $0.arguments.first ?? "") }
         MedalIcon(

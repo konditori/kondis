@@ -3,6 +3,8 @@ import Foundation
 /// The server's job queues, in the order the admin screen lists them, as the Android client's JobQueuesScreen.
 public enum JobQueue: String, CaseIterable, Hashable, Identifiable, Sendable {
     case activityParsing
+    case activityEnrichment
+    case activityRanking
     case backgroundTask
     case imageProcessing
     case videoProcessing
@@ -13,6 +15,8 @@ public enum JobQueue: String, CaseIterable, Hashable, Identifiable, Sendable {
     public var labelKey: String {
         switch self {
         case .activityParsing: "activity_processing"
+        case .activityEnrichment: "activity_enrichment"
+        case .activityRanking: "activity_ranking"
         case .backgroundTask: "imports_and_tasks"
         case .imageProcessing: "image_processing"
         case .videoProcessing: "video_processing"
@@ -23,6 +27,8 @@ public enum JobQueue: String, CaseIterable, Hashable, Identifiable, Sendable {
     public var descriptionKey: String {
         switch self {
         case .activityParsing: "activity_processing_description"
+        case .activityEnrichment: "activity_enrichment_description"
+        case .activityRanking: "activity_ranking_description"
         case .backgroundTask: "imports_and_tasks_description"
         case .imageProcessing: "image_processing_description"
         case .videoProcessing: "video_processing_description"
@@ -34,6 +40,8 @@ public enum JobQueue: String, CaseIterable, Hashable, Identifiable, Sendable {
     public var systemImage: String {
         switch self {
         case .activityParsing: "timer"
+        case .activityEnrichment: "chart.xyaxis.line"
+        case .activityRanking: "trophy"
         case .backgroundTask: "archivebox"
         case .imageProcessing: "photo"
         case .videoProcessing: "film"
@@ -52,10 +60,12 @@ public enum JobQueueCommand: String, CaseIterable, Hashable, Sendable {
 }
 
 extension AllJobStatusResponse {
-    /// [queue]'s status, or nil when the server does not run that queue (video processing on an older server).
+    /// [queue]'s status, or nil when the server does not run that queue (an older server lacks some).
     public func status(of queue: JobQueue) -> QueueStatusResponse? {
         switch queue {
         case .activityParsing: activityParsing
+        case .activityEnrichment: activityEnrichment
+        case .activityRanking: activityRanking
         case .backgroundTask: backgroundTask
         case .imageProcessing: imageProcessing
         case .videoProcessing: videoProcessing
@@ -71,6 +81,8 @@ extension AllJobStatusResponse {
         var copy = self
         switch queue {
         case .activityParsing: copy.activityParsing = status
+        case .activityEnrichment: copy.activityEnrichment = status
+        case .activityRanking: copy.activityRanking = status
         case .backgroundTask: copy.backgroundTask = status
         case .imageProcessing: copy.imageProcessing = status
         case .videoProcessing: copy.videoProcessing = status

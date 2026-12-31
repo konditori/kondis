@@ -141,11 +141,12 @@ struct ActivityCard: View {
     /// The best effort's banner, or for a strength workout its most notable lift.
     @ViewBuilder
     private var banner: some View {
+        let own = activity.athlete.map { $0.id == AppModel.shared.accountId } ?? true
         if let effort = activity.personalRecord() {
             Hairline()
             HStack(spacing: 12) {
                 AchievementMedal(rank: effort.overallRank, showRank: true)
-                Text(verbatim: achievementText(effort))
+                Text(verbatim: achievementText(effort, own: own, translations: AppTranslations.shared))
                     .font(KondisFont.titleSmall)
                     .foregroundStyle(Palette.text)
                 Spacer(minLength: 0)

@@ -9,14 +9,12 @@ enum DetailText {
     /// A best effort's name from the catalog's `effort_<type>` keys, or the English name for a type it does
     /// not know yet.
     static func effortLabel(_ type: String) -> String {
-        let key = BestEffortText.labelKey(type)
-        return AppTranslations.shared.has(key) ? tr(key) : BestEffortText.englishLabel(type)
+        BestEffortText.label(type, AppTranslations.shared)
     }
 
     /// A power effort's window alone ("5 min"), for the power table's first column.
     static func powerWindow(_ type: String) -> String {
-        guard let window = BestEffortText.powerDuration(type) else { return effortLabel(type) }
-        return tr(BestEffortText.powerDurationKey(window.unit), window.amount)
+        BestEffortText.powerWindow(type, AppTranslations.shared)
     }
 }
 

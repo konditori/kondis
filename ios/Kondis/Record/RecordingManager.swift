@@ -28,6 +28,8 @@ final class RecordingManager {
     private(set) var locationAccess: LocationAccess = .notDetermined
     /// This account's finished recordings still waiting to upload, newest first.
     private(set) var queuedRecordings: [QueuedRecording] = []
+    /// Why the last tap on the share button gave no link.
+    var shareError: ActionError?
 
     /// True while an activity is being recorded or paused: the app then shows only the record screen.
     var isActive: Bool { mode.isActive }
@@ -180,11 +182,15 @@ final class RecordingManager {
     /// Shares a link to the live activity through the system share sheet. The link is made only now, when
     /// the athlete asks for one.
     func shareLive() {
-        Task { [live] in
+        Task {
             do {
-                guard let url = try await live.shareURL() else { return }
-                RecordShareSheet.present(url)
+                if let url = try await live.shareURL() {
+                    RecordShareSheet.present(url)
+                } else {
+                    shareError = ActionError(key: "live_tracking_not_shared")
+                }
             } catch {
+                shareError = error.toActionError("live_tracking_not_shared")
                 logFailure("Could not share live tracking", error, logger: RecordingLog.logger)
             }
         }

@@ -11,9 +11,8 @@ struct RecordView: View {
     /// Back to the choice of what to record; nil once a recording has started.
     var onBack: (() -> Void)?
 
-    private var manager: RecordingManager { app.recording }
-
     var body: some View {
+        @Bindable var manager = app.recording
         let mode = manager.mode
         Group {
             if mode == .saving || mode == .saved {
@@ -25,6 +24,7 @@ struct RecordView: View {
         }
         .onAppear { manager.screenAppeared() }
         .onDisappear { manager.screenDisappeared() }
+        .actionErrorAlert($manager.shareError)
         .onChange(of: manager.savedActivityId, initial: true) { _, id in
             guard let id else { return }
             manager.consumeSavedActivity()
@@ -303,6 +303,8 @@ private struct RecordActions: View {
                     .disabled(manager.route.recent.isEmpty)
                     .accessibilityIdentifier("record-finish")
                 }
+                // The only way out without a GPS fix, when there is nothing to finish.
+                DiscardRecordingButton(manager: manager)
             }
         case .error:
             VStack(alignment: .leading, spacing: 12) {
@@ -323,6 +325,26 @@ private struct RecordActions: View {
         Label(title, systemImage: systemImage)
             .font(KondisFont.titleMedium)
             .frame(height: 56)
+    }
+}
+
+/// Discards the recording after a question.
+private struct DiscardRecordingButton: View {
+    let manager: RecordingManager
+    @State private var confirming = false
+
+    var body: some View {
+        Button(tr("discard_activity"), role: .destructive) { confirming = true }
+            .font(KondisFont.labelLarge)
+            .foregroundStyle(Palette.danger)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .accessibilityIdentifier("record-discard")
+            .alert(tr("discard_activity"), isPresented: $confirming) {
+                Button(tr("discard"), role: .destructive) { manager.discard() }
+                Button(tr("keep_activity"), role: .cancel) {}
+            } message: {
+                Text(tr("discard_activity_confirmation"))
+            }
     }
 }
 
@@ -366,7 +388,6 @@ private struct RecordedRoute: View {
 private struct PostRecordingView: View {
     let manager: RecordingManager
     let units: UnitSystem
-    @State private var confirmingDiscard = false
 
     var body: some View {
         let recording = manager.recording
@@ -424,12 +445,6 @@ private struct PostRecordingView: View {
                 }
             }
         }
-        .alert(tr("discard_activity"), isPresented: $confirmingDiscard) {
-            Button(tr("discard"), role: .destructive) { manager.discard() }
-            Button(tr("keep_activity"), role: .cancel) {}
-        } message: {
-            Text(tr("discard_activity_confirmation"))
-        }
     }
 
     @ViewBuilder
@@ -465,11 +480,7 @@ private struct PostRecordingView: View {
                 }
                 .buttonStyle(.kondis)
                 .accessibilityIdentifier("record-save")
-                Button(tr("discard_activity"), role: .destructive) { confirmingDiscard = true }
-                    .font(KondisFont.labelLarge)
-                    .foregroundStyle(Palette.danger)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .accessibilityIdentifier("record-discard")
+                DiscardRecordingButton(manager: manager)
             }
         }
     }

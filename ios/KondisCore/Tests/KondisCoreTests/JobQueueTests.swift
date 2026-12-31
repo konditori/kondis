@@ -21,24 +21,30 @@ struct JobQueueTests {
     @Test func everyQueueOfTheResponseHasACard() throws {
         let status = try status()
         #expect(JobQueue.allCases.map(\.rawValue) == [
-            "activityParsing", "backgroundTask", "imageProcessing", "videoProcessing", "storage",
+            "activityParsing", "activityEnrichment", "activityRanking", "backgroundTask", "imageProcessing",
+            "videoProcessing", "storage",
         ])
         #expect(status.status(of: .backgroundTask)?.jobCounts.failed == 3)
         #expect(status.status(of: .imageProcessing)?.queueStatus.paused == true)
-        // A server without video processing has no such queue, and the screen shows no card for it.
+        // An older server lacks these queues, and the screen shows no card for them.
         #expect(status.status(of: .videoProcessing) == nil)
+        #expect(status.status(of: .activityEnrichment) == nil)
+        #expect(status.status(of: .activityRanking) == nil)
         #expect(status.queues == [.activityParsing, .backgroundTask, .imageProcessing, .storage])
     }
 
-    @Test func videoProcessingHasItsOwnCard() throws {
+    @Test func newerQueuesHaveTheirOwnCards() throws {
         let json = """
         {"activityParsing":\(queue(paused: false, failed: 0)),"backgroundTask":\(queue(paused: false, failed: 0)),
          "imageProcessing":\(queue(paused: false, failed: 0)),"storage":\(queue(paused: false, failed: 0)),
-         "videoProcessing":\(queue(paused: true, failed: 2))}
+         "videoProcessing":\(queue(paused: true, failed: 2)),
+         "activityEnrichment":\(queue(paused: false, failed: 4)),"activityRanking":\(queue(paused: true, failed: 5))}
         """
         let status = try KondisJSON.decoder().decode(AllJobStatusResponse.self, from: Data(json.utf8))
         #expect(status.queues == JobQueue.allCases)
         #expect(status.status(of: .videoProcessing)?.jobCounts.failed == 2)
+        #expect(status.status(of: .activityEnrichment)?.jobCounts.failed == 4)
+        #expect(status.status(of: .activityRanking)?.jobCounts.failed == 5)
         var resumed = try #require(status.status(of: .videoProcessing))
         resumed.queueStatus.paused = false
         #expect(status.replacing(.videoProcessing, with: resumed).videoProcessing?.queueStatus.paused == false)
