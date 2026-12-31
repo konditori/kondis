@@ -87,8 +87,8 @@ final class AppModel {
 
     func reload() { settings = store.load() }
 
-    /// Checks the stored session on launch: refreshes the account's role and units, and signs out when the
-    /// server no longer knows the token.
+    /// Checks the stored session on launch: refreshes the account's role and units, and signs out when
+    /// Kondis no longer knows the token.
     func start() async {
         guard settings.accessToken != nil else { return }
         do {
@@ -97,7 +97,7 @@ final class AppModel {
             await syncUnits(accountUnits: user.unitSystem)
         } catch {
             logFailure("Could not load the signed-in account", error)
-            if isHTTPStatus(error, [401, 403, 404]) { store.setAccessToken(nil) }
+            if rejectsSession(error) { store.setAccessToken(nil) }
         }
         reload()
         if reauthorizationRequired { await checkServer(settings.serverUrl) }
