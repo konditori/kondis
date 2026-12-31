@@ -21,6 +21,7 @@ import app.kondis.model.ActivityDetail
 import app.kondis.model.Comment
 import app.kondis.model.CommentPage
 import app.kondis.model.SocialUser
+import app.kondis.model.UnitSystem
 import app.kondis.strength.StrengthNotifications
 import app.kondis.strength.StrengthRepository
 import app.kondis.takeout.TakeoutDocuments
@@ -231,7 +232,7 @@ class CommentPagesTest {
 
     private fun openDiscussion(count: Int) {
         open(count)
-        compose.setContent { KondisTheme { ActivityDiscussionRoute("a", {}, page) } }
+        compose.setContent { KondisTheme { ActivityDiscussionRoute("a", UnitSystem.Metric, {}, page) } }
         rest()
     }
 
@@ -271,7 +272,7 @@ class CommentPagesTest {
     @Test
     fun `comments that come while their screen is open bring no page after the first`() {
         answerActivity("a", 170)
-        compose.setContent { KondisTheme { ActivityDiscussionRoute("a", {}, page) } }
+        compose.setContent { KondisTheme { ActivityDiscussionRoute("a", UnitSystem.Metric, {}, page) } }
         awaitOnScreen("the comments") { shown.isNotEmpty() }
         rest()
         assertEquals(listOf(FIRST), asked)
@@ -438,7 +439,7 @@ class CommentPagesTest {
         down = true
         page.load("a")
         server.await("the failure") { page.state.value.commentError != null }
-        compose.setContent { KondisTheme { ActivityDiscussionRoute("a", {}, page) } }
+        compose.setContent { KondisTheme { ActivityDiscussionRoute("a", UnitSystem.Metric, {}, page) } }
         rest()
         assertEquals(listOf(FIRST), asked)
         assertFalse(page.state.value.moreCommentsFailed)
