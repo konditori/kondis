@@ -50,6 +50,7 @@
     eventsUrl?: string;
   } = $props();
   let shareUrl = $state<string | null>(null);
+  let shareCopied = $state(false);
   let shareError = $state<string | null>(null);
   let sharing = $state(false);
   let discarding = $state(false);
@@ -166,7 +167,13 @@
       if (!response.ok) throw new Error(t("could_not_create_share_link"));
       const { token } = (await response.json()) as { token: string };
       shareUrl = `${window.location.origin}/live/${token}`;
-      await navigator.clipboard?.writeText(shareUrl);
+      shareCopied = false;
+      // Over plain HTTP there is no clipboard, and the browser can refuse. The card has its own copy button.
+      if (navigator.clipboard)
+        shareCopied = await navigator.clipboard.writeText(shareUrl).then(
+          () => true,
+          () => false,
+        );
     } catch (error) {
       shareError =
         error instanceof Error
@@ -267,7 +274,9 @@
 
   {#if shareUrl}
     <LayerCard class="grid gap-2 px-4 py-3">
-      <strong class="text-base font-medium">{t("beacon_link_copied")}</strong>
+      <strong class="text-base font-medium"
+        >{shareCopied ? t("beacon_link_copied") : t("beacon_link")}</strong
+      >
       <ClipboardText
         class="w-full"
         text={shareUrl}
@@ -278,7 +287,8 @@
         labels={{ copyAction: t("copy_to_clipboard") }}
       />
     </LayerCard>
-  {:else if shareError}
+  {/if}
+  {#if shareError}
     <Banner variant="error" text={shareError} />
   {/if}
   {#if discardError}

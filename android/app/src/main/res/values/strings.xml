@@ -28,6 +28,7 @@
     <string name="i18n_close_image_viewer">Close image viewer</string>
     <string name="i18n_elevation_profile">Elevation profile</string>
     <string name="i18n_elevation_by_distance">Elevation by distance</string>
+    <string name="i18n_no_elevation_samples">This activity has no elevation data.</string>
     <string name="i18n_dist_label">Dist:</string>
     <string name="i18n_elev_label">Elev:</string>
     <string name="i18n_pace_label">Pace:</string>
@@ -37,6 +38,9 @@
     <string name="i18n_live_activity_route">Live activity route</string>
     <string name="i18n_lifetime">Lifetime</string>
     <string name="i18n_medal_title">%1$s medal</string>
+    <string name="i18n_medal_gold">Gold medal</string>
+    <string name="i18n_medal_silver">Silver medal</string>
+    <string name="i18n_medal_bronze">Bronze medal</string>
     <string name="i18n_activity_density_map">Activity density map</string>
     <string name="i18n_activity_route_map">Activity route map</string>
     <string name="i18n_activity_location_map">Map of where the activity was done</string>
@@ -162,6 +166,7 @@
     <string name="i18n_creating_share_link">Creating…</string>
     <string name="i18n_new_share_link">New share link</string>
     <string name="i18n_share_live">Share live</string>
+    <string name="i18n_beacon_link">Beacon link</string>
     <string name="i18n_beacon_link_copied">Beacon link copied</string>
     <string name="i18n_gps_points">GPS points</string>
     <string name="i18n_waiting_for_first_gps_position">Waiting for the first GPS position…</string>
@@ -538,6 +543,7 @@
     <string name="i18n_show_people_who_liked">Show people who liked this activity</string>
     <string name="i18n_likes_label">Likes</string>
     <string name="i18n_no_likes_yet">No likes yet.</string>
+    <string name="i18n_could_not_load_likers">Could not load the likes.</string>
     <string name="i18n_activity_type">Activity type</string>
     <string name="i18n_activity_description_placeholder">Activity description</string>
     <string name="i18n_activity_photos">Activity photos</string>
@@ -1085,6 +1091,8 @@
     <string name="i18n_could_not_like_activity">Could not update the like.</string>
     <string name="i18n_could_not_load_comments">Could not load the comments.</string>
     <string name="i18n_could_not_post_comment">Could not post the comment.</string>
+    <string name="i18n_could_not_edit_comment">Could not edit the comment.</string>
+    <string name="i18n_could_not_delete_comment">Could not delete the comment.</string>
     <string name="i18n_could_not_upload_photos">Could not upload the photos.</string>
     <string name="i18n_photo_blocked">A firewall in front of the server refused a photo. Ask the server\'s administrator to check the firewall\'s log for uploads to /api/v1/activities.</string>
     <string name="i18n_photo_blocked_ray">A firewall in front of the server refused a photo. Give the server\'s administrator this Cloudflare Ray ID: %1$s.</string>

@@ -28,6 +28,7 @@
     <string name="i18n_close_image_viewer">Stäng bildvisaren</string>
     <string name="i18n_elevation_profile">Höjdprofil</string>
     <string name="i18n_elevation_by_distance">Höjd efter distans</string>
+    <string name="i18n_no_elevation_samples">Den här aktiviteten har ingen höjddata.</string>
     <string name="i18n_dist_label">Dist:</string>
     <string name="i18n_elev_label">Höjd:</string>
     <string name="i18n_pace_label">Tempo:</string>
@@ -37,6 +38,9 @@
     <string name="i18n_live_activity_route">Rutt för pågående träningspass</string>
     <string name="i18n_lifetime">Alla tider</string>
     <string name="i18n_medal_title">%1$s-medalj</string>
+    <string name="i18n_medal_gold">Guldmedalj</string>
+    <string name="i18n_medal_silver">Silvermedalj</string>
+    <string name="i18n_medal_bronze">Bronsmedalj</string>
     <string name="i18n_activity_density_map">Aktivitetsdensitetskarta</string>
     <string name="i18n_activity_route_map">Karta över aktivitetens rutt</string>
     <string name="i18n_activity_location_map">Karta över var aktiviteten gjordes</string>
@@ -162,6 +166,7 @@
     <string name="i18n_creating_share_link">Skapar…</string>
     <string name="i18n_new_share_link">Ny delningslänk</string>
     <string name="i18n_share_live">Dela livepass</string>
+    <string name="i18n_beacon_link">Beacon-länk</string>
     <string name="i18n_beacon_link_copied">Beacon-länken har kopierats</string>
     <string name="i18n_gps_points">GPS-punkter</string>
     <string name="i18n_waiting_for_first_gps_position">Väntar på den första GPS-positionen…</string>
@@ -538,6 +543,7 @@
     <string name="i18n_show_people_who_liked">Visa personer som gillade denna aktivitet</string>
     <string name="i18n_likes_label">Gilla-markeringar</string>
     <string name="i18n_no_likes_yet">Inga gilla-markeringar ännu.</string>
+    <string name="i18n_could_not_load_likers">Gilla-markeringarna kunde inte läsas in.</string>
     <string name="i18n_activity_type">Aktivitetstyp</string>
     <string name="i18n_activity_description_placeholder">Aktivitetsbeskrivning</string>
     <string name="i18n_activity_photos">Aktivitetsfoton</string>
@@ -1085,6 +1091,8 @@
     <string name="i18n_could_not_like_activity">Gillningen kunde inte uppdateras.</string>
     <string name="i18n_could_not_load_comments">Kommentarerna kunde inte läsas in.</string>
     <string name="i18n_could_not_post_comment">Kommentaren kunde inte publiceras.</string>
+    <string name="i18n_could_not_edit_comment">Kommentaren kunde inte ändras.</string>
+    <string name="i18n_could_not_delete_comment">Kommentaren kunde inte tas bort.</string>
     <string name="i18n_could_not_upload_photos">Fotona kunde inte laddas upp.</string>
     <string name="i18n_photo_blocked">En brandvägg framför servern stoppade ett foto. Be serverns administratör att se i brandväggens logg efter uppladdningar till /api/v1/activities.</string>
     <string name="i18n_photo_blocked_ray">En brandvägg framför servern stoppade ett foto. Ge serverns administratör detta Cloudflare Ray ID: %1$s.</string>

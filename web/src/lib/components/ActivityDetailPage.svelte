@@ -42,7 +42,11 @@
     activityTypeSettings,
     sportIcon,
   } from "#lib/activity-types.ts";
-  import { bestEffortLabel, bestEffortRecordName } from "#lib/best-efforts.ts";
+  import {
+    bestEffortLabel,
+    bestEffortRecordName,
+    powerDurationLabel,
+  } from "#lib/best-efforts.ts";
   import { Banner } from "kumo-svelte/components/banner";
   import { Button, LinkButton } from "kumo-svelte/components/button";
   import { Checkbox } from "kumo-svelte/components/checkbox";
@@ -155,6 +159,7 @@
   >(null);
   let likersOpen = $state(false);
   let likersLoading = $state(false);
+  let likersFailed = $state(false);
   let photoInput = $state<HTMLInputElement>();
   let uploadingPhotos = $state(false);
   // Photos the server has taken but not yet made ready to show.
@@ -168,6 +173,7 @@
     description?: string;
   } | null>(null);
   let photoPoll: ReturnType<typeof setTimeout> | undefined;
+  let left = false;
   const canEditCurrentActivity = $derived(
     canEditActivity(activity.userId, data.user?.id),
   );
@@ -528,7 +534,7 @@
     const notes = draftDescription.trim() || null;
     if (!ops.length && name === workout.name && notes === workout.notes)
       return false;
-    await runRequest(
+    const doc = (await runRequest(
       strengthControllerEditFinished(
         {
           id: workout.id,
@@ -536,17 +542,23 @@
         },
         getSdkRequestOptions(),
       ),
-    );
+    )) as WorkoutDoc;
+    // The rest of the form is saved after this and can fail. A retry then starts from this revision.
+    workoutDoc = doc;
+    draftBlocks = structuredClone(doc.workout.blocks);
     return ops.length > 0;
   }
 
   async function loadLikers() {
     if (likers !== null || likersLoading) return;
     likersLoading = true;
+    likersFailed = false;
     try {
       likers = await runRequest(
         socialControllerLikers({ id: activity.id }, getSdkRequestOptions()),
       );
+    } catch {
+      likersFailed = true;
     } finally {
       likersLoading = false;
     }
@@ -700,11 +712,11 @@
       await savePhotos();
       editing = false;
       workoutDoc = null;
-      if (setsChanged) await invalidateAll();
     } catch {
       editError = t("could_not_save_activity");
     } finally {
       saving = false;
+      if (setsChanged) await invalidateAll();
     }
   }
 
@@ -761,7 +773,7 @@
   /** Checks every two seconds for two minutes for the photos still being processed. */
   function waitForPhotos(attempt = 0) {
     clearTimeout(photoPoll);
-    if (processingPhotoIds.length === 0) return;
+    if (left || processingPhotoIds.length === 0) return;
     if (attempt >= 60) {
       processingPhotoIds = [];
       photoError = t("photos_not_processed");
@@ -773,7 +785,10 @@
     }, 2_000);
   }
 
-  $effect(() => () => clearTimeout(photoPoll));
+  $effect(() => () => {
+    left = true;
+    clearTimeout(photoPoll);
+  });
 
   /** Sends the photos. `before` holds the ones an earlier try failed on for good, which the message keeps naming. */
   async function uploadPhotos(photos: PickedPhoto[], before?: FailedPhotos) {
@@ -1124,6 +1139,10 @@
               <span class="px-2 py-1.5 text-base text-kumo-subtle"
                 >{t("loading")}</span
               >
+            {:else if likersFailed}
+              <span class="px-2 py-1.5 text-base text-kumo-danger" role="alert"
+                >{t("could_not_load_likers")}</span
+              >
             {:else if likers?.length}
               {#each likers as liker}
                 <a
@@ -1453,6 +1472,7 @@
         <div class="lg:col-span-full">
           <ActivityProfile
             points={activity.analysis?.profile ?? []}
+            unitSystem={data.unitSystem}
             selection={highlightedRange}
             pointTime={graphPointTime}
             onPointHover={highlightGraphPoint}
@@ -1489,9 +1509,7 @@
       >
       <div class="grid min-w-0 flex-1 basis-60 gap-1">
         <h2 class="text-lg font-semibold">
-          {activity.matchedRouteCount}
-          {activity.matchedRouteCount === 1 ? t("activity") : t("activities")} on
-          this route
+          {t("activities_on_route", { count: activity.matchedRouteCount })}
         </h2>
         <p class="text-base text-kumo-subtle">{t("compare_matched_efforts")}</p>
       </div>
@@ -1695,7 +1713,7 @@
                   {#if achievement}{@render medal(achievement.rank)}{/if}
                 </div>
                 <div class="font-semibold" role="cell">
-                  {bestEffortLabel(effort.type).replace(" power", "")}
+                  {powerDurationLabel(effort.type)}
                 </div>
                 <div role="cell">{Math.round(effort.value)} W</div>
                 <div class="text-right text-kumo-subtle" role="cell">

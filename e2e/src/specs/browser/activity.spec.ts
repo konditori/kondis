@@ -1,4 +1,5 @@
-import type { Page } from '@playwright/test';
+/* eslint-disable unicorn/no-null -- The API uses JSON null, not undefined. */
+import type { Page, WebSocketRoute } from '@playwright/test';
 import { createRun, expect, listActivities, test } from '../../browser/fixtures';
 
 const headers = { origin: 'http://127.0.0.1:2396' };
@@ -144,4 +145,42 @@ test('keeps nothing of an activity when a notification opens another', async ({ 
   await page.goBack();
   await expect(heading('With a map')).toBeVisible();
   await expectRecording(page);
+});
+
+test('shows every page of comments, and drops the error once they load', async ({ page }) => {
+  await createRun(page, 'Discussed run', Date.UTC(2030, 0, 3, 10));
+  const { activities } = await listActivities(page);
+  const comment = (index: number) => ({
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    body: `Comment ${index}`,
+    createdAt: new Date(Date.UTC(2030, 0, 3, 11, index)).toISOString(),
+    updatedAt: new Date(Date.UTC(2030, 0, 3, 11, index)).toISOString(),
+    user: { id: crypto.randomUUID(), firstName: 'Fia', lastName: 'Friend', avatarUrl: null },
+  });
+  const pages = [
+    { comments: Array.from({ length: 50 }, (_, index) => comment(index + 1)), nextCursor: comment(50).id },
+    { comments: [comment(51)], nextCursor: null },
+  ];
+  let down = true;
+  await page.route(/\/comments\?/, (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    return down ? route.fulfill({ status: 503 }) : route.fulfill({ json: pages[cursor ? 1 : 0] });
+  });
+  // The page loads the comments again when it has missed events.
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket(/\/events/, (socket) => {
+    socket.connectToServer();
+    sockets.push(socket);
+  });
+  await page.goto(`/activities/${activities.find(({ name }) => name === 'Discussed run')!.id}`);
+  const comments = page.getByRole('region', { name: 'Comments' });
+  const error = comments.getByText('Could not load the comments.');
+  await expect(error).toBeVisible();
+
+  down = false;
+  await expect.poll(() => sockets.length).toBeGreaterThan(0);
+  await sockets.at(-1)!.close();
+  await expect(comments.getByRole('article')).toHaveCount(51);
+  await expect(comments.getByRole('article').last()).toContainText('Comment 51');
+  await expect(error).toBeHidden();
 });
