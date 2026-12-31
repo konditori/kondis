@@ -1,6 +1,9 @@
 import Foundation
 import Testing
 @testable import KondisCore
+#if canImport(FoundationNetworking)
+    import FoundationNetworking
+#endif
 
 struct FailuresTests {
     private func httpError(_ status: Int, _ body: String) -> HTTPError {
@@ -36,5 +39,22 @@ struct FailuresTests {
     @Test func cancellationIsRecognised() {
         #expect(isCancellation(CancellationError()))
         #expect(!isCancellation(KondisError("no")))
+    }
+
+    @Test func onlyKondisItselfRejectsTheSession() {
+        for status in [401, 403] {
+            #expect(rejectsSession(httpError(status, #"{"message":"Sign in","statusCode":\#(status)}"#)))
+            // A gateway's sign-in page, a proxy's own JSON, and no body at all.
+            #expect(!rejectsSession(httpError(status, "<html><body>Access denied</body></html>")))
+            #expect(!rejectsSession(httpError(status, #"{"message":"Access denied"}"#)))
+            #expect(!rejectsSession(httpError(status, #"{"error":"Access denied","statusCode":\#(status + 100)}"#)))
+            #expect(!rejectsSession(httpError(status, #"[{"statusCode":\#(status)}]"#)))
+            #expect(!rejectsSession(httpError(status, "")))
+        }
+        // The address may lead to another server for now, and an outage passes.
+        #expect(!rejectsSession(httpError(404, "404 page not found")))
+        #expect(!rejectsSession(httpError(404, #"{"message":"Not found","statusCode":404}"#)))
+        #expect(!rejectsSession(httpError(503, #"{"message":"Not now","statusCode":503}"#)))
+        #expect(!rejectsSession(URLError(.timedOut)))
     }
 }

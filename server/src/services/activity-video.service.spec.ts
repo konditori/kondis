@@ -80,6 +80,7 @@ const setup = ({ processor = true, videoProcessing }: { processor?: boolean; vid
       exists: vi.fn(() => Promise.resolve(true)),
       getByActivityChecksum: vi.fn<() => Promise<unknown>>(() => Promise.resolve(undefined)),
       getFiles: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
+      listUnfinishedVideos: vi.fn<() => Promise<unknown[]>>(() => Promise.resolve([])),
       create: vi.fn((input: Record<string, unknown>) => Promise.resolve(aVideo(input))),
       nextSortOrder: vi.fn(() => Promise.resolve(2)),
       update: vi.fn((_id: string, input: Record<string, unknown>) => Promise.resolve(aVideo(input))),
@@ -189,6 +190,30 @@ describe(ActivityVideoService.name, () => {
       await expect(sut.createUpload(ACTIVITY_ID, { filename: 'finish.mov', size: 10 }, USER_ID)).rejects.toThrow(
         `Activity ${ACTIVITY_ID} does not exist`,
       );
+    });
+  });
+
+  describe('listUnfinished', () => {
+    it('gives the videos of an activity that are not ready, with their file names', async () => {
+      const { sut, mocks } = setup();
+      mocks.mediaRepository.listUnfinishedVideos.mockResolvedValue([
+        aVideo({ status: 'processing', progress: 0.4, upload_received: 10 }),
+        aVideo({ status: 'failed', error: 'No frame of the video could be read', original_name: 'start.mp4' }),
+      ]);
+
+      await expect(sut.listUnfinished(ACTIVITY_ID, USER_ID)).resolves.toMatchObject([
+        { filename: 'finish.mov', video: { id: VIDEO_ID, status: 'processing', progress: 0.4, error: null } },
+        { filename: 'start.mp4', video: { status: 'failed', error: 'No frame of the video could be read' } },
+      ]);
+      expect(mocks.activityRepository.getById).toHaveBeenCalledWith(ACTIVITY_ID, USER_ID);
+    });
+
+    it("refuses someone else's activity", async () => {
+      const { sut, mocks } = setup();
+      mocks.activityRepository.getById.mockResolvedValue(undefined);
+
+      await expect(sut.listUnfinished(ACTIVITY_ID, USER_ID)).rejects.toMatchObject({ _tag: 'NotFoundError' });
+      expect(mocks.mediaRepository.listUnfinishedVideos).not.toHaveBeenCalled();
     });
   });
 

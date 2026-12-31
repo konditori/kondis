@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createWorkerInvocationComposition, type WorkerBindings } from 'src/composition.worker';
+import type { R2BucketBinding } from 'src/repositories/cloudflare/r2-storage.repository';
 
 vi.mock('src/db/worker-postgres', () => ({
   workerDatabaseUrl: () => 'postgres://unused',
@@ -22,5 +23,17 @@ describe(createWorkerInvocationComposition.name, () => {
       trustProxyHeaders: true,
       runsOnCloudflare: false,
     });
+  });
+
+  it('reaches Strava over the binding of the self-hosted server', async () => {
+    // A plain request would reach Strava from here.
+    const plain = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('not allowed'));
+    const STRAVA = { fetch: vi.fn().mockResolvedValue(new Response('<html></html>')) };
+    const { stravaService } = createWorkerInvocationComposition({ STRAVA, STORAGE_BUCKET: {} as R2BucketBinding });
+
+    await expect(stravaService!.saveSession('user', 'cookie')).rejects.toThrow('Strava did not accept that cookie');
+    expect(STRAVA.fetch).toHaveBeenCalledWith('https://www.strava.com/upload/select', expect.anything());
+    expect(plain).not.toHaveBeenCalled();
+    plain.mockRestore();
   });
 });

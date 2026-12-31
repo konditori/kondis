@@ -400,6 +400,21 @@ export class PgBossJobRepository extends JobRepository {
     return (rows[0] as { count: number }).count;
   }
 
+  async holdsUpOthers(name: JobName, seconds: number): Promise<boolean> {
+    const boss = await this.getBoss();
+    const { rows } = await boss.getDb().executeSql(
+      `SELECT EXISTS (
+         SELECT 1 FROM ${this.quoteIdentifier(JOB_SCHEMA)}.job
+         WHERE name = $1 AND state IN ('created', 'retry') AND data ->> 'name' <> $2
+           AND start_after <= now() - $3 * interval '1 second'
+           AND data -> 'data' ->> 'takeoutImportId' IS NULL
+           AND NOT EXISTS (SELECT 1 FROM background_queue_pause AS pause WHERE pause.queue = job.name)
+       ) AS waiting`,
+      [this.getQueueName(name), name, seconds],
+    );
+    return (rows[0] as { waiting: boolean }).waiting;
+  }
+
   // This process wakes its worker when a job it delayed falls due.
   startsDelayedJobsOnTime(): boolean {
     return true;

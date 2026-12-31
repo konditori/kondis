@@ -306,7 +306,7 @@ class StrengthRealtimeTest {
     fun `coming back to another screen than the feed does not load it`() {
         open()
         feed.setNearTop(true, "user-1")
-        feed.setNearTop(false, "user-1")
+        feed.hide()
         server.show(false)
         server.await("the connection to close") { server.sockets.isEmpty() }
         ShadowSystemClock.advanceBy(Duration.ofHours(8))

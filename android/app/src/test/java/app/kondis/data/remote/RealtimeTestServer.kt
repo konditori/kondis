@@ -43,8 +43,14 @@ class RealtimeTestServer : AutoCloseable {
     @Volatile
     var down = false
 
+    /** Answers a photo sent to the activity at [path], or null to leave that to [api]. */
+    var photos: (path: String, photo: String) -> MockResponse? = { _, _ -> null }
+
     /** Answers everything but the socket. */
     var api: (method: String, path: String) -> String? = { _, _ -> null }
+
+    /** As [api], for a test that needs more of the request than its path. */
+    var answers: (RecordedRequest) -> String? = { api(it.method, it.url.encodedPath) }
 
     private val server =
         MockWebServer().apply {
@@ -140,8 +146,11 @@ class RealtimeTestServer : AutoCloseable {
             return MockResponse.Builder().webSocketUpgrade(socket).build()
         }
         requests += "${request.method} $path"
+        if (request.method == "POST" && path.endsWith("/images")) {
+            photos(path, request.body?.utf8().orEmpty())?.let { return it }
+        }
         if (path == "/api/v1/auth/activity-events-ticket") return ok("""{"token":"ticket","expiresAt":""}""")
-        return api(request.method, path)?.let(::ok) ?: MockResponse.Builder().code(404).build()
+        return answers(request)?.let(::ok) ?: MockResponse.Builder().code(404).build()
     }
 
     private fun ok(body: String) = MockResponse.Builder().body(body).build()

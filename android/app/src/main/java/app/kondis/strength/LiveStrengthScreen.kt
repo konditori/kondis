@@ -139,10 +139,20 @@ class LiveStrengthViewModel
         /** The workout on screen. The screen of the last one may still be closing, and hear of news. */
         private var watched: String? = null
 
+        /** Whose [workout] it is to see. */
+        private var account: String? = null
+
         suspend fun watch(id: String) {
             // Screens share this view model, so another workout must not show while this one loads.
             if (id != watched) {
                 watched = id
+                workout = null
+                unavailable = false
+            }
+            val current = repository.account()
+            if (current != account) {
+                // After signing in with another account, what is here was for someone else.
+                account = current
                 workout = null
                 unavailable = false
             }

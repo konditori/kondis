@@ -318,9 +318,12 @@ class QueuedWorkoutSyncTest {
     fun `photos the server answers late are all sent, once`() =
         runTest {
             slow = "POST activities/remote-1/images"
-            val photos = listOf("a.jpg", "b.jpg").map { Uri.fromFile(folder.newFile(it).apply { writeText(it) }) }
+            val photos =
+                listOf("a.jpg", "b.jpg").mapIndexed { index, name ->
+                    PickedPhoto(index + 1, Uri.fromFile(folder.newFile(name).apply { writeText(name) }))
+                }
 
-            assertEquals(2, repository.uploadImages("remote-1", photos).size)
+            assertEquals(2, repository.uploadImages("remote-1", photos).uploaded.size)
 
             assertEquals(2, requests.count { it == slow })
         }

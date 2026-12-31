@@ -83,6 +83,9 @@ class FeedViewModel
         /** Whether the feed is on the screen, at or near its start. */
         private var nearTop = false
 
+        /** Whether the reader is further down in the feed. Still true while another screen covers it. */
+        private var scrolledDown = false
+
         /** When the server last answered with the feed, by the clock that also counts while the phone sleeps. */
         private var loadedAt: Long? = null
 
@@ -135,7 +138,7 @@ class FeedViewModel
                         hadQueuedWorkouts = true
                     } else if (hadQueuedWorkouts) {
                         meta.update { it.copy(syncRequested = true) }
-                        refresh()
+                        if (!waitsForStart()) refresh()
                     }
                 }
             }
@@ -164,12 +167,13 @@ class FeedViewModel
             meta.update { it.copy(total = page.total, nextCursor = page.nextCursor, pageFailed = false) }
         }
 
-        /** Whether the feed is on the screen, at or near its start, with [viewerId] signed in. */
+        /** The feed is on the screen, at or near its start or further down, with [viewerId] signed in. */
         fun setNearTop(
             nearTop: Boolean,
             viewerId: String?,
         ) {
             this.nearTop = nearTop
+            scrolledDown = !nearTop
             val changed = this.viewerId != null && this.viewerId != viewerId
             this.viewerId = viewerId
             if (changed) {
@@ -178,6 +182,11 @@ class FeedViewModel
             } else {
                 refreshIfOld()
             }
+        }
+
+        /** The feed is not on the screen any more. */
+        fun hide() {
+            nearTop = false
         }
 
         /**
@@ -206,8 +215,25 @@ class FeedViewModel
                 }
         }
 
+        /**
+         * Whether an activity that is new in the feed waits until its start comes into view, where [refreshIfOld] then
+         * loads it. Loading the feed again leaves only the first page, and further down the reader would lose the place.
+         * A refresh that is running does that anyway, and a search keeps its cards.
+         */
+        private fun waitsForStart(): Boolean {
+            if (!scrolledDown || meta.value.refreshing || search.value.isNotBlank()) return false
+            // It may have been asked for too early to have the activity.
+            quietRefresh?.cancel()
+            if (loadedAt != null) loadedAt = SystemClock.elapsedRealtime() - FRESH_MILLIS
+            return true
+        }
+
+        private suspend fun refreshForNewActivity() {
+            if (!waitsForStart()) refreshAgain()
+        }
+
         private suspend fun refreshLive() {
-            if (loadLive()) refreshAgain()
+            if (loadLive()) refreshForNewActivity()
         }
 
         /** Loads the live workouts, and returns whether one that was shown has finished. */
@@ -224,7 +250,7 @@ class FeedViewModel
             when {
                 update.status == "ended" || update.status == "discarded" -> {
                     live.update { shown -> shown.filter { it.id != update.id } }
-                    if (update.status == "ended") refreshAgain()
+                    if (update.status == "ended") refreshForNewActivity()
                 }
 
                 known -> {
@@ -256,25 +282,22 @@ class FeedViewModel
             val cursor = meta.value.nextCursor ?: return
             if (meta.value.loadingMore) return
             limit.update { it + ActivityRepository.FEED_PAGE_SIZE }
+            val query = search.value
             viewModelScope.launch {
                 meta.update { it.copy(loadingMore = true, errorMessage = null) }
-                runCatching { repository.loadMore(cursor, search.value) }
-                    .logFailure(TAG, "Could not load more of the feed")
-                    .onSuccess { page ->
-                        // In one step: the feed asks for the next page as soon as it sees the new cursor.
-                        meta.update {
-                            it.copy(
-                                total = page.total,
-                                nextCursor = page.nextCursor,
-                                loadingMore = false,
-                                pageFailed = false,
-                            )
-                        }
-                    }.onFailure { error ->
-                        meta.update {
-                            it.copy(errorMessage = error.userMessage(), loadingMore = false, pageFailed = true)
-                        }
-                    }
+                val result =
+                    runCatching { repository.loadMore(cursor, query) }
+                        .logFailure(TAG, "Could not load more of the feed")
+                // In one step: the feed asks for the next page as soon as it sees the new cursor.
+                meta.update { current ->
+                    val feed = current.copy(loadingMore = false)
+                    // The page belongs below the feed that it was asked for, not below another search.
+                    if (query != search.value || cursor != current.nextCursor) return@update feed
+                    result.fold(
+                        { feed.copy(total = it.total, nextCursor = it.nextCursor, pageFailed = false) },
+                        { feed.copy(errorMessage = it.userMessage(), pageFailed = true) },
+                    )
+                }
             }
         }
 

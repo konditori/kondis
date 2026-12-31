@@ -87,6 +87,7 @@ fun FeedRoute(
         onLiveStrengthClick = onLiveStrengthClick,
         onLoadImage = viewModel::loadImage,
         onNearTop = { viewModel.setNearTop(it, viewerId) },
+        onHide = viewModel::hide,
     )
 }
 
@@ -105,6 +106,7 @@ fun FeedScreen(
     onLiveStrengthClick: (String) -> Unit = {},
     viewerId: String? = null,
     onNearTop: (Boolean) -> Unit = {},
+    onHide: () -> Unit = {},
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
@@ -120,7 +122,7 @@ fun FeedScreen(
             try {
                 snapshotFlow { listState.firstVisibleItemIndex < NEAR_TOP }.collect { onNearTop(it) }
             } finally {
-                onNearTop(false)
+                onHide()
             }
         }
     }
@@ -135,7 +137,15 @@ fun FeedScreen(
     // After a failed page only a new scroll asks again, once. The error row and the spinner move the other rows, so
     // what is visible can change without the reader doing anything.
     val awaitScroll = state.pageFailed && !state.moreCached
-    LaunchedEffect(listState, state.activities.size, state.nextCursor, state.moreCached, awaitScroll) {
+    // Also once loading ends: the page may have been for another search, and the end is still in view.
+    LaunchedEffect(
+        listState,
+        state.activities.size,
+        state.nextCursor,
+        state.moreCached,
+        state.loadingMore,
+        awaitScroll,
+    ) {
         if (state.nextCursor == null && !state.moreCached) return@LaunchedEffect
         val nearEnd =
             snapshotFlow {
