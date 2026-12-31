@@ -415,6 +415,14 @@ export class ActivityRepository {
   }
 
   /**
+  Locks an activity that is about to be deleted and removes it from the matches of all others.
+  */
+  async removeRouteMatches(id: string, transaction: KondisTransaction): Promise<void> {
+    await transaction.selectFrom('activity').select('id').where('id', '=', id).forUpdate().execute();
+    await this.deleteRouteMatches(id, transaction);
+  }
+
+  /**
   Removes an activity from the matches, its own and those of the activities it matched. Two activities on the same
   route share a pair of rows, one in each direction. Each locks its rows in the same order, because otherwise either
   could hold one row of the pair and wait for the other. The caller holds the activity's row lock, which keeps the
