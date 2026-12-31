@@ -53,6 +53,7 @@ import app.kondis.strength.StrengthSummary
 import app.kondis.strength.StrengthSummaryLift
 import app.kondis.strength.StrengthSummarySet
 import app.kondis.takeout.TakeoutDocuments
+import app.kondis.ui.components.ActionError
 import app.kondis.ui.components.StaticOsmRenderer
 import app.kondis.ui.theme.KondisTheme
 import app.kondis.video.ActivityVideoUploads
@@ -602,10 +603,10 @@ class ActivityFeedCopyScreenTest {
 
     @Test
     fun `it says why the rest is missing, and tries again`() {
-        state = DetailUiState(feedCopy = card, errorMessage = "Can't reach your Kondis server")
+        state = DetailUiState(feedCopy = card, errorMessage = ActionError("error_network", "refused"))
         show()
         scrollTo("activity-detail-pending")
-        compose.onNodeWithText("Can't reach your Kondis server").assertIsDisplayed()
+        compose.onNodeWithText("Could not connect to the server.").assertIsDisplayed()
         compose.onNodeWithText("Try again").performClick()
         assertEquals(1, refreshes)
         compose.onNodeWithText("From the feed").assertExists()
@@ -747,12 +748,12 @@ class ActivityFeedCopyScreenTest {
         state = DetailUiState(feedCopy = card.copy(track = simplified))
         show()
         openMap()
-        state = DetailUiState(errorMessage = "Not found")
+        state = DetailUiState(errorMessage = ActionError("error_generic", "HTTP 404"))
         compose.waitForIdle()
         assertFalse(ShadowDialog.getLatestDialog().isShowing)
         compose.onNodeWithTag("activity-detail-list").assertDoesNotExist()
         compose.onNodeWithText("From the feed").assertDoesNotExist()
-        compose.onNodeWithText("Not found").assertIsDisplayed()
+        compose.onNodeWithText("HTTP 404", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Try again").performClick()
         assertEquals(1, refreshes)
     }
