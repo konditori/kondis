@@ -265,6 +265,7 @@ describe('API application with API keys and OAuth tokens', () => {
       activityVideos: {
         createUpload: () => Promise.resolve(video),
         getUpload: () => Promise.resolve(video),
+        listUnfinished: () => Promise.resolve([{ ...video, filename: 'a.mp4' }]),
         receiveChunk: () => Promise.resolve(video),
       },
     };
@@ -275,6 +276,7 @@ describe('API application with API keys and OAuth tokens', () => {
       [`${activity}/images`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: 'img' }],
       [`${activity}/images/${id}`, { method: 'PATCH', headers: json, body: '{"sortOrder":1}' }],
       [`${activity}/videos`, { method: 'POST', headers: json, body: '{"filename":"a.mp4","size":1}' }],
+      [`${activity}/videos`, {}],
       [`${activity}/videos/${id}`, {}],
       [
         `${activity}/videos/${id}/upload?offset=0`,

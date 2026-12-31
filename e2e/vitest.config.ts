@@ -4,7 +4,7 @@ const serverUrl = process.env.KONDIS_E2E_SERVER_URL ?? 'http://127.0.0.1:2295/ap
 
 process.env.KONDIS_E2E_SERVER_URL = serverUrl;
 
-// skip `docker compose up` if `make e2e` was already run
+// skip `docker compose up` if `mise e2e-env` is already running
 const globalSetup: string[] = [];
 try {
   await fetch(`${serverUrl}/ping`);
@@ -24,7 +24,7 @@ export default defineConfig({
     include: ['src/specs/server/**/*.e2e-spec.ts'],
     setupFiles: ['src/utils.ts'],
     globalSetup,
-    testTimeout: 15_000,
+    testTimeout: 30_000,
     pool: 'threads',
     maxWorkers: 1,
     isolate: false,

@@ -456,7 +456,40 @@ export const LiveStrengthProgressSchema = z.object({
   setsPlanned: z.number().int().nonnegative(),
   volumeKg: z.number().nonnegative(),
   exercises: z.array(z.object({ exerciseId: z.uuid(), exerciseName: z.string(), marks: z.array(ProgressMarkSchema) })),
-  records: z.array(z.object({ exerciseName: z.string(), kind: RecordKindSchema, value: z.number() })),
+  lifts: z
+    .array(
+      z.object({
+        exerciseId: z.uuid(),
+        exerciseName: z.string(),
+        equipment: ExerciseEquipmentSchema,
+        barKg: z.number().nullable().describe('The bar the lifter loads for a barbell lift, else null'),
+        sets: z
+          .array(z.object({ weightKg: z.number().nullable(), reps: z.number().int() }))
+          .describe(
+            'Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them',
+          ),
+      }),
+    )
+    .optional()
+    .describe('Each lift with a completed set, in the order of the workout'),
+  weightUnit: WeightUnitSchema.optional().describe(
+    'The unit every weighted set was entered in; left out when they differ or no set had a weight',
+  ),
+  records: z.array(
+    z.object({
+      exerciseId: z.uuid().optional(),
+      exerciseName: z.string(),
+      kind: RecordKindSchema,
+      value: z.number(),
+      previousValue: z
+        .number()
+        .nullable()
+        .optional()
+        .describe('The record it beat, or null the first time an exercise is done'),
+      weightKg: z.number().optional(),
+      reps: z.number().int().optional(),
+    }),
+  ),
 });
 
 export const LiveWorkoutViewSchema = z.object({

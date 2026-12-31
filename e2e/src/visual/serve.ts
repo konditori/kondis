@@ -762,9 +762,8 @@ for (const [port, site] of [
         file = resolve(file, 'index.html');
       }
       try {
-        response
-          .writeHead(200, { 'content-type': mime[extname(file)] ?? 'application/octet-stream' })
-          .end(await readFile(file));
+        const data = await readFile(file);
+        response.writeHead(200, { 'content-type': mime[extname(file)] ?? 'application/octet-stream' }).end(data);
       } catch {
         response.writeHead(404).end('Not found');
       }
