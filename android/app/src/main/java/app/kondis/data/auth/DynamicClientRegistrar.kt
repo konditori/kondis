@@ -45,18 +45,16 @@ class DynamicClientRegistrar
                     if (!response.isSuccessful) {
                         val error = runCatching { json.decodeFromString<RegistrationError>(responseBody) }.getOrNull()
                         throw ExternalAuthException(
-                            error?.description ?: error?.error
-                                ?: "Dynamic client registration failed (HTTP ${response.code}).",
+                            "external_auth_registration_failed",
+                            response.code,
+                            serverMessage = error?.description ?: error?.error,
                         )
                     }
 
                     val registration =
                         runCatching { json.decodeFromString<RegistrationResponseBody>(responseBody) }
                             .getOrElse { error ->
-                                throw ExternalAuthException(
-                                    "The authorization server returned an invalid client registration response.",
-                                    error,
-                                )
+                                throw ExternalAuthException("external_auth_invalid_registration", cause = error)
                             }
                     registration.clientId
                 }

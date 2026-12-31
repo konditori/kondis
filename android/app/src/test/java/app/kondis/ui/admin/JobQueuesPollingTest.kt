@@ -6,10 +6,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -132,6 +135,22 @@ class JobQueuesPollingTest {
         server.api = api
         pass(5)
         compose.onNodeWithText("Something went wrong. Please try again.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `the queues for enrichment and rankings are listed when the server has them`() {
+        val api = server.api
+        server.api = { method, path ->
+            if (path == "/api/v1/jobs") {
+                QUEUES.dropLast(1) + ""","activityEnrichment":$QUEUE,"activityRanking":$QUEUE}"""
+            } else {
+                api(method, path)
+            }
+        }
+        openScreen()
+        listOf("Activity enrichment", "Rankings").forEach { name ->
+            compose.onNode(hasScrollAction()).performScrollToNode(hasText(name))
+        }
     }
 
     @Test

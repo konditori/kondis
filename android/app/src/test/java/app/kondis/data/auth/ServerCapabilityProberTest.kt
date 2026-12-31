@@ -1,5 +1,7 @@
 package app.kondis.data.auth
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import mockwebserver3.Dispatcher
@@ -13,7 +15,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
 class ServerCapabilityProberTest {
     private lateinit var server: MockWebServer
     private lateinit var prober: ServerCapabilityProber
@@ -22,7 +29,8 @@ class ServerCapabilityProberTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        prober = ServerCapabilityProber(OkHttpClient(), Json { ignoreUnknownKeys = true })
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        prober = ServerCapabilityProber(context, OkHttpClient(), Json { ignoreUnknownKeys = true })
     }
 
     @After
@@ -220,7 +228,7 @@ class ServerCapabilityProberTest {
             val capability = prober.probe(unreachableUrl)
 
             assertTrue(capability is ServerCapability.UnsupportedGateway)
-            assertTrue((capability as ServerCapability.UnsupportedGateway).reason.contains("Could not reach"))
+            assertTrue((capability as ServerCapability.UnsupportedGateway).reason.contains("Unable to reach"))
         }
 
     private fun serverUrl() = server.url("/").toString().trimEnd('/')

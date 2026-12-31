@@ -6,6 +6,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.browser.auth.AuthTabIntent
 import androidx.core.net.toUri
 import app.kondis.data.logFailure
+import app.kondis.ui.i18n.tr
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -35,9 +36,13 @@ import kotlin.coroutines.resume
 /** Thrown when this app cannot drive a discovered authorization server (for example, it requires
  * manual OAuth client configuration this app does not yet support). */
 class ExternalAuthException(
-    message: String,
+    /** The translation that says why, and what fills its gap. */
+    val key: String,
+    val argument: Any? = null,
+    /** The authorization server's own words, which are shown instead when it has any. */
+    val serverMessage: String? = null,
     cause: Throwable? = null,
-) : Exception(message, cause)
+) : Exception(serverMessage ?: listOfNotNull(key, argument).joinToString(" "), cause)
 
 sealed interface AuthorizationOutcome {
     data class Success(
@@ -58,7 +63,7 @@ data class AuthTabLaunch(
 class ExternalAuthManager
     @Inject
     constructor(
-        @ApplicationContext context: Context,
+        @param:ApplicationContext private val context: Context,
         private val store: SecureSessionStore,
         private val clientRegistrar: DynamicClientRegistrar,
     ) {
@@ -92,11 +97,7 @@ class ExternalAuthManager
                             clientUri = originOf(capability.resource),
                         )
                     }
-                        ?: throw ExternalAuthException(
-                            "This identity provider does not support automatic app registration " +
-                                "(no registration_endpoint was advertised). Manual OAuth client " +
-                                "configuration is not yet supported by this app.",
-                        )
+                        ?: throw ExternalAuthException("external_auth_registration_unsupported")
                 val requestBuilder =
                     AuthorizationRequest.Builder(configuration, clientId, ResponseTypeValues.CODE, REDIRECT_URI)
                 if (capability.scopes.isNotEmpty()) requestBuilder.setScopes(capability.scopes)
@@ -121,19 +122,19 @@ class ExternalAuthManager
                     }
 
                     AuthTabIntent.RESULT_CANCELED -> {
-                        "Sign-in was cancelled."
+                        context.tr("external_auth_cancelled")
                     }
 
                     AuthTabIntent.RESULT_VERIFICATION_FAILED -> {
-                        "The browser could not verify the app's sign-in callback."
+                        context.tr("external_auth_callback_unverified")
                     }
 
                     AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> {
-                        "Verifying the sign-in callback address took too long. Check your connection and try again."
+                        context.tr("external_auth_callback_timed_out")
                     }
 
                     else -> {
-                        "Sign-in did not complete (code $resultCode)."
+                        context.tr("external_auth_incomplete")
                     }
                 }
             // The request stays pending: a browser without Auth Tab reports a cancel before the redirect arrives.
@@ -146,25 +147,23 @@ class ExternalAuthManager
                 }
             store.setPendingAuthorizationRequest(null)
             if (pendingRequest == null || resultUri == null) {
-                return AuthorizationOutcome.Failure("Sign-in did not complete.")
+                return AuthorizationOutcome.Failure(context.tr("external_auth_incomplete"))
             }
             val response =
                 runCatching {
                     AuthorizationResponse.Builder(pendingRequest).fromUri(resultUri).build()
                 }.logFailure(TAG, "Could not read the sign-in response").getOrNull()
-                    ?: return AuthorizationOutcome.Failure("Sign-in did not complete.")
+                    ?: return AuthorizationOutcome.Failure(context.tr("external_auth_incomplete"))
 
             if (response.state != pendingRequest.state) {
-                return AuthorizationOutcome.Failure(
-                    "The sign-in response did not match the pending request. Please try again.",
-                )
+                return AuthorizationOutcome.Failure(context.tr("external_auth_state_mismatch"))
             }
 
             // Signing in was refused: the redirect carries the reason in place of a code.
             if (response.authorizationCode == null) {
                 return AuthorizationOutcome.Failure(
                     resultUri.getQueryParameter("error_description") ?: resultUri.getQueryParameter("error")
-                        ?: "Sign-in did not complete.",
+                        ?: context.tr("external_auth_incomplete"),
                 )
             }
 
@@ -183,7 +182,7 @@ class ExternalAuthManager
                                 continuation.resume(
                                     AuthorizationOutcome.Failure(
                                         tokenException?.errorDescription ?: tokenException?.error
-                                            ?: "Token exchange failed.",
+                                            ?: context.tr("external_auth_token_failed"),
                                     ),
                                 )
                             }

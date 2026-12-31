@@ -353,6 +353,7 @@
     <string name="i18n_server_url_example">Till exempel kondis.example.com. Servern måste ha HTTPS.</string>
     <string name="i18n_server_url_settings_example">Till exempel kondis.example.com. Servern måste ha HTTPS.</string>
     <string name="i18n_server_url_needs_https">Appen kan bara ansluta till servrar med HTTPS. Ange en adress som börjar med https://</string>
+    <string name="i18n_server_url_invalid">Det är ingen serveradress. Ange den utan sökväg, till exempel https://kondis.example.com</string>
     <string name="i18n_continue">Fortsätt</string>
     <string name="i18n_retry">Försök igen</string>
     <string name="i18n_opening_identity_provider">Öppnar identitetsleverantör…</string>
@@ -576,6 +577,7 @@
     <string name="i18n_activity_enrichment">Aktivitetsberikning</string>
     <string name="i18n_activity_enrichment_description">Beräkna mätvärden, bästa resultat, rankningar och ruttmatchningar efter tolkning.</string>
     <string name="i18n_activity_ranking">Rankningar</string>
+    <string name="i18n_activity_ranking_description">Rangordna bästa resultat, totalt och per år.</string>
     <string name="i18n_imports_and_tasks">Importer och bakgrundsuppgifter</string>
     <string name="i18n_imports_and_tasks_description">Förbered uppladdningar, packa upp exporter och samordna följduppgifter.</string>
     <string name="i18n_image_processing">Bildbearbetning</string>
@@ -1038,6 +1040,8 @@
     <string name="i18n_external_auth_denied">Identitetsleverantören nekade inloggningen (%1$s).</string>
     <string name="i18n_external_auth_state_mismatch">Svaret på inloggningen matchade inte den väntande begäran. Försök igen.</string>
     <string name="i18n_external_auth_incomplete">Inloggningen slutfördes inte.</string>
+    <string name="i18n_external_auth_callback_unverified">Webbläsaren kunde inte verifiera appens adress för inloggningssvaret.</string>
+    <string name="i18n_external_auth_callback_timed_out">Det tog för lång tid att verifiera adressen för inloggningssvaret. Kontrollera anslutningen och försök igen.</string>
     <string name="i18n_external_auth_token_failed">Tokenutbytet misslyckades.</string>
     <string name="i18n_external_auth_failed_reason">Det gick inte att logga in hos identitetsleverantören: %1$s</string>
     <string name="i18n_could_not_load_activity">Aktiviteten kunde inte läsas in.</string>

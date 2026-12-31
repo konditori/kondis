@@ -88,7 +88,9 @@ class SettingsRepository
             }
 
         suspend fun setServerUrl(url: String) {
-            val normalized = KondisApiFactory.normalizeBaseUrl(url)
+            val normalized =
+                runCatching { KondisApiFactory.normalizeBaseUrl(url) }
+                    .getOrElse { throw IllegalArgumentException(context.tr("server_url_invalid"), it) }
             // The release app blocks plain HTTP; Kondis Dev does not.
             val plainHttpAllowed = NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted
             if (normalized.startsWith("http://") && !plainHttpAllowed) {

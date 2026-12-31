@@ -1,10 +1,12 @@
 package app.kondis.ui
 
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.kondis.data.auth.AuthTabLaunch
 import app.kondis.data.auth.AuthorizationOutcome
+import app.kondis.data.auth.ExternalAuthException
 import app.kondis.data.auth.ExternalAuthManager
 import app.kondis.data.auth.ServerCapability
 import app.kondis.data.auth.ServerCapabilityProber
@@ -18,7 +20,9 @@ import app.kondis.data.settings.SettingsRepository
 import app.kondis.recording.RecordingManager
 import app.kondis.recording.RecordingMode
 import app.kondis.recording.isActive
+import app.kondis.ui.i18n.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +72,7 @@ sealed interface LoginStage {
 class AppViewModel
     @Inject
     constructor(
+        @param:ApplicationContext private val context: Context,
         private val settingsRepository: SettingsRepository,
         private val apiFactory: KondisApiFactory,
         private val capabilityProber: ServerCapabilityProber,
@@ -186,7 +191,8 @@ class AppViewModel
                     }
                 }.logFailure(TAG, "Could not check the server")
                     .onFailure { error ->
-                        _loginError.value = error.message ?: "Unable to reach the server"
+                        _loginError.value =
+                            error.message ?: context.tr("server_unreachable_reason", error.failureReason())
                         _loginStage.value = LoginStage.EnteringServer
                     }
             }
@@ -203,7 +209,15 @@ class AppViewModel
             runCatching { externalAuthManager.prepareAuthorizationRequest(stage.capability) }
                 .logFailure(TAG, "Could not start browser sign-in")
                 .onSuccess { launch -> _browserLaunch.send(launch) }
-                .onFailure { error -> _loginError.value = error.message ?: "Unable to start browser sign-in" }
+                .onFailure { error ->
+                    _loginError.value =
+                        if (error is ExternalAuthException) {
+                            error.serverMessage
+                                ?: context.tr(error.key, *listOfNotNull(error.argument).toTypedArray())
+                        } else {
+                            context.tr("external_auth_browser_failed", error.failureReason())
+                        }
+                }
         }
 
         /** Call with the result from launching the [AuthTabLaunch] emitted on [browserLaunch]. */
@@ -248,10 +262,9 @@ class AppViewModel
             }.logFailure(TAG, "Could not sign in")
                 .onFailure { error ->
                     if (error is HttpException && error.code() in 300..399) {
-                        _loginError.value =
-                            "The server redirected the API login request. Check that the configured URL points to the Kondis API."
+                        _loginError.value = context.tr("login_redirected")
                     } else {
-                        _loginError.value = "Unable to sign in: ${error.failureReason()}"
+                        _loginError.value = context.tr("login_failed_reason", error.failureReason())
                     }
                 }
         }

@@ -1,6 +1,10 @@
 package app.kondis.data.auth
 
+import android.content.Context
+import app.kondis.data.failureReason
 import app.kondis.data.logFailure
+import app.kondis.ui.i18n.tr
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -18,6 +22,7 @@ import javax.inject.Singleton
 class ServerCapabilityProber
     @Inject
     constructor(
+        @param:ApplicationContext private val context: Context,
         client: OkHttpClient,
         private val json: Json,
     ) {
@@ -37,7 +42,7 @@ class ServerCapabilityProber
                         .logFailure(TAG, "Could not reach the server")
                         .getOrElse { error ->
                             return@withContext ServerCapability.UnsupportedGateway(
-                                "Could not reach the server: ${error.message ?: error::class.simpleName}",
+                                context.tr("server_unreachable_reason", error.failureReason()),
                             )
                         }
                 response.use {
@@ -60,7 +65,7 @@ class ServerCapabilityProber
 
                         else -> {
                             ServerCapability.UnsupportedGateway(
-                                "The server returned an unexpected response (HTTP ${it.code}) while checking sign-in support.",
+                                context.tr("external_auth_unexpected_status", it.code),
                             )
                         }
                     }
@@ -89,10 +94,7 @@ class ServerCapabilityProber
             fetchProtectedResourceMetadata(directResourceUrl)?.let { metadata ->
                 return capabilityFromResourceMetadata(metadata, resource)
             }
-            return ServerCapability.UnsupportedGateway(
-                "This server requires sign-in but does not advertise a supported OAuth/OIDC configuration. " +
-                    "If it is protected by Cloudflare Access, ask the administrator to enable Managed OAuth.",
-            )
+            return ServerCapability.UnsupportedGateway(context.tr("external_auth_no_metadata"))
         }
 
         private fun capabilityFromResourceMetadata(
@@ -102,14 +104,14 @@ class ServerCapabilityProber
             val issuer =
                 metadata.authorizationServers.firstOrNull()
                     ?: return ServerCapability.UnsupportedGateway(
-                        "This server's protected-resource metadata did not list an authorization server.",
+                        context.tr("external_auth_no_authorization_server"),
                     )
             val authMetadata =
                 wellKnownCandidates(issuer).firstNotNullOfOrNull { candidate ->
                     fetchAuthorizationServerMetadata(candidate)
                 }
                     ?: return ServerCapability.UnsupportedGateway(
-                        "Could not discover OAuth/OIDC endpoints for the identity provider \"$issuer\".",
+                        context.tr("external_auth_discovery_failed", issuer),
                     )
             return capabilityFromAuthServerMetadata(
                 authMetadata,
@@ -169,11 +171,9 @@ class ServerCapabilityProber
         private fun redirectReason(response: Response): String {
             val location = response.header("Location")
             return if (location?.contains("cloudflareaccess.com") == true) {
-                "This server redirects to a Cloudflare Access login page. Ask the administrator to enable " +
-                    "Managed OAuth for this application so the app can sign in without a browser cookie."
+                context.tr("external_auth_cloudflare_login_redirect")
             } else {
-                "This server redirects to a login page (HTTP ${response.code}) that this app cannot complete " +
-                    "automatically."
+                context.tr("external_auth_login_redirect", response.code)
             }
         }
 

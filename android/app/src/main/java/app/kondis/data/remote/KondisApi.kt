@@ -153,6 +153,9 @@ import retrofit2.http.Url
     val storage: QueueStatusResponse,
     /** Servers from before videos have no such queue. */
     val videoProcessing: QueueStatusResponse? = null,
+    /** Older servers have neither of these two. */
+    val activityEnrichment: QueueStatusResponse? = null,
+    val activityRanking: QueueStatusResponse? = null,
 )
 
 @Serializable data class JobHistoryEntryResponse(
