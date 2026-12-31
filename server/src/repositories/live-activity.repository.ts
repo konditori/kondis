@@ -124,6 +124,19 @@ export class LiveActivityRepository {
   }
 
   /**
+  Deletes the points of activities the server has heard nothing of for a week. The activity itself stays, and so does
+  the finished workout, which the app uploads with a track of its own.
+  */
+  deleteOldPoints() {
+    return this.db
+      .deleteFrom('live_activity_point')
+      .using('live_activity')
+      .whereRef('live_activity.id', '=', 'live_activity_point.live_activity_id')
+      .where(sql<boolean>`live_activity.last_received_at < now() - interval '7 days'`)
+      .execute();
+  }
+
+  /**
   Stores a batch and moves the activity on in one statement, whatever the length of the recording. A batch the phone
   sends again changes neither the points nor `last_point_at`, and the status is left to whoever set it last.
   */

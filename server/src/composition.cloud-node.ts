@@ -39,6 +39,7 @@ import type { BaseServiceDeps } from 'src/services/base.service';
 import { CloudNodeStorageService } from 'src/services/cloud-node-storage.service';
 import { ExportService } from 'src/services/export.service';
 import { JobService } from 'src/services/job.service';
+import { LiveService } from 'src/services/live-activity.service';
 import { PostgresJobService } from 'src/services/postgres-job.service';
 import { StravaService } from 'src/services/strava.service';
 import { StrengthService } from 'src/services/strength.service';
@@ -106,6 +107,7 @@ export const createCloudNodeProcessorComposition = ({
     activityVideoService,
     authService: auth,
     exportService: new ExportService(serviceDeps, new ExportRepository(database)),
+    liveActivityService: new LiveService(serviceDeps),
     storageService,
     stravaService: new StravaService(serviceDeps, new StravaConnectionRepository(database), new StravaRepository()),
     strengthService,

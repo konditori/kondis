@@ -5,6 +5,7 @@ import type { ActivityVideoService } from 'src/services/activity-video.service';
 import type { ActivityService } from 'src/services/activity.service';
 import type { AuthService } from 'src/services/auth.service';
 import type { ExportService } from 'src/services/export.service';
+import type { LiveService } from 'src/services/live-activity.service';
 import type { StorageService } from 'src/services/storage.service';
 import type { StravaService } from 'src/services/strava.service';
 import type { StrengthService } from 'src/services/strength.service';
@@ -20,6 +21,7 @@ type JobHandlerRegistryServices = {
   activityVideoService: Pick<ActivityVideoService, 'handleIngest' | 'handleCollect'>;
   authService: AuthService;
   exportService: Pick<ExportService, 'handleBuild' | 'handleCleanup'>;
+  liveActivityService: Pick<LiveService, 'handlePointCleanup'>;
   storageService: StorageService;
   stravaService: Pick<StravaService, 'handleExport'>;
   strengthService: Pick<
@@ -36,6 +38,7 @@ export const createJobHandlerRegistry = ({
   activityVideoService,
   authService,
   exportService,
+  liveActivityService,
   storageService,
   stravaService,
   strengthService,
@@ -65,6 +68,7 @@ export const createJobHandlerRegistry = ({
   [JobName.UserAvatarUpload]: userService.handleAvatarUpload.bind(userService),
   [JobName.FileDelete]: storageService.handleFileDelete.bind(storageService),
   [JobName.TemporaryFileCleanup]: storageService.handleTemporaryFileCleanup.bind(storageService),
+  [JobName.LiveActivityPointCleanup]: liveActivityService.handlePointCleanup.bind(liveActivityService),
   [JobName.TakeoutArchiveExtract]: uploadService.handleTakeoutArchiveExtract.bind(uploadService),
   [JobName.DataExportBuild]: exportService.handleBuild.bind(exportService),
   [JobName.DataExportCleanup]: exportService.handleCleanup.bind(exportService),

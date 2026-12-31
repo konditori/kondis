@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { LiveActivityCreateDto, LiveActivityPointsDto, LiveActivityStateDto } from 'src/dtos/live-activity.dto';
 import { squashCause } from 'src/effect';
-import { LiveActivityStatus, type LiveActivityProgressEventStatus } from 'src/enum';
+import { JobStatus, LiveActivityStatus, type LiveActivityProgressEventStatus } from 'src/enum';
 import { NotFoundError, type AppError } from 'src/errors';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
 import { BaseService } from 'src/services/base.service';
@@ -194,6 +194,13 @@ export class LiveService extends BaseService {
     return Effect.gen(this, function* () {
       yield* this.requireOwn(id, userId);
       yield* this.liveActivityRepository.deleteById(id, userId);
+    });
+  }
+
+  handlePointCleanup(): Effect.Effect<JobStatus, AppError> {
+    return Effect.gen(this, function* () {
+      yield* this.liveActivityRepository.deleteOldPoints();
+      return JobStatus.Success;
     });
   }
 

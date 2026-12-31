@@ -47,6 +47,7 @@ const setup = () => {
       activityVideoService: { handleIngest: success(), handleCollect: success() },
       authService,
       exportService: { handleBuild: success(), handleCleanup: success() } as never,
+      liveActivityService: { handlePointCleanup: success() },
       storageService,
       stravaService: { handleExport: success() },
       strengthService: {

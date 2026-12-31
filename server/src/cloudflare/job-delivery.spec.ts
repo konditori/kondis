@@ -141,6 +141,7 @@ describe(handleQueueBatch.name, () => {
         handleActivityParse: success,
         handleActivityRouteMatchCompute: success,
       },
+      liveActivityService: { handlePointCleanup: success },
       strengthService: { handleStrengthLogImport: success, handleRecordsRecompute: success },
     });
 

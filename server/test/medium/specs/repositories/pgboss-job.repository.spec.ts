@@ -144,6 +144,7 @@ describe(PgBossJobRepository.name, () => {
       },
       [JobName.FileDelete]: { name: JobName.FileDelete, data: { paths: [] } },
       [JobName.TemporaryFileCleanup]: { name: JobName.TemporaryFileCleanup, data: {} },
+      [JobName.LiveActivityPointCleanup]: { name: JobName.LiveActivityPointCleanup, data: {} },
       [JobName.TakeoutArchiveExtract]: {
         name: JobName.TakeoutArchiveExtract,
         data: { importId: MISSING_UUID, userId: ownerId, pass: 0 },

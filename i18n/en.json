@@ -558,6 +558,7 @@
   "job_name_user_avatar_upload": "Uploaded user avatar",
   "job_name_file_delete": "Deleted file",
   "job_name_temporary_file_cleanup": "Cleaned up temporary files",
+  "job_name_live_activity_point_cleanup": "Deleted old live tracking points",
   "job_name_auth_credential_cleanup": "Deleted expired sign-ins",
   "job_name_strength_log_import": "Imported workouts from StrengthLog",
   "job_name_strength_records_recompute": "Updated strength records",
