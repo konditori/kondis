@@ -105,6 +105,9 @@ public struct AllJobStatusResponse: Codable, Hashable, Sendable {
     public var storage: QueueStatusResponse
     /// Nil from a server without video processing.
     public var videoProcessing: QueueStatusResponse?
+    /// Older servers have neither of these two.
+    public var activityEnrichment: QueueStatusResponse?
+    public var activityRanking: QueueStatusResponse?
 }
 
 public struct JobHistoryEntryResponse: Codable, Hashable, Identifiable, Sendable {
