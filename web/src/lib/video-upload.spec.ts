@@ -228,7 +228,9 @@ it("names the formats the server takes when it does not take a video's", () => {
 });
 
 describe("videos added before the page was reloaded", () => {
-  type Video = Pick<ActivityImage, "id" | "status" | "progress" | "error">;
+  type Video = Pick<ActivityImage, "id" | "progress" | "error"> & {
+    status: `${ActivityImage["status"]}`;
+  };
   const upload = { size: 100, received: 100, chunkSize: 100 };
   const base = { progress: null, error: null };
   let server: Video[];

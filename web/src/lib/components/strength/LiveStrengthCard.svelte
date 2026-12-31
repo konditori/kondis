@@ -165,10 +165,7 @@
               >{userDisplayName(activity.athlete)}</span
             >{/if}<span>{localDate(activity.startedAt)}</span><span
             >{localTime(activity.startedAt)}</span
-          ><span
-            class="inline-flex"
-            role="img"
-            aria-label={t(activity.sport)}
+          ><span class="inline-flex" role="img" aria-label={t(activity.sport)}
             ><Icon size={16} strokeWidth={1.75} /></span
           >
         </p>
