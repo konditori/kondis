@@ -19,6 +19,11 @@ public struct FeedAge: Sendable {
         loaded = now
     }
 
+    /// Something is known to be missing: what was loaded is old from now on.
+    public mutating func expire(at now: ContinuousClock.Instant = .now) {
+        if loaded != nil { loaded = now - fresh }
+    }
+
     /// Whether to load the feed again. One that was never loaded is still on its way, unless that has [failed].
     public func isOld(failed: Bool, at now: ContinuousClock.Instant = .now) -> Bool {
         failed || loaded.map { now - $0 >= fresh } == true

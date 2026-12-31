@@ -116,6 +116,12 @@ final class FeedModel {
         }
     }
 
+    /// Loads the feed again for an activity that is new in it. That leaves only the first page, and further down the
+    /// reader would lose the place, so there it waits until the start of the feed comes into view.
+    func refreshForNewActivity() async {
+        if atStart || refreshing || !query.isEmpty { await refresh() } else { age.expire() }
+    }
+
     private func cancelQuietRefresh() {
         quietRefresh?.cancel()
         quietRefresh = nil
@@ -165,14 +171,14 @@ final class FeedModel {
                 switch live.apply(event) {
                 case .nothing: break
                 case .live: await refreshLive()
-                case .activities: await refresh()
+                case .activities: await refreshForNewActivity()
                 }
             }
         }
     }
 
     private func refreshLive() async {
-        if await loadLive() == .activities { await refresh() }
+        if await loadLive() == .activities { await refreshForNewActivity() }
     }
 
     private func loadLive() async -> LiveStrengthList.Reload {

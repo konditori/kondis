@@ -20,6 +20,18 @@ struct FeedAgeTests {
 
     @Test func aFeedOnItsWayIsNotAskedForTwice() {
         #expect(!FeedAge().isOld(failed: false))
+        var age = FeedAge()
+        age.expire()
+        #expect(!age.isOld(failed: false))
+    }
+
+    @Test func aFeedThatMissesSomethingIsOldUntilItIsLoaded() {
+        var age = FeedAge()
+        age.loaded(at: start)
+        age.expire(at: start + .seconds(5))
+        #expect(age.isOld(failed: false, at: start + .seconds(5)))
+        age.loaded(at: start + .seconds(6))
+        #expect(!age.isOld(failed: false, at: start + .seconds(6)))
     }
 
     @Test func aFeedThatFailedIsOldAtOnce() {
