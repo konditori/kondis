@@ -77,40 +77,39 @@ final class StrengthRepository {
         }
     }
 
-    /// Adds an exercise to the active workout, with its last session's sets when `copy` is true. Its history comes
-    /// from the server each time, since another session may have followed; offline the one loaded last has to do.
+    /// Adds an exercise to the active workout at once, with its last session's sets when `copy` is true, as far as this
+    /// phone knows them. Another session may have followed, so the server is asked each time, and its answer corrects
+    /// the sets nobody has touched by then.
     func addExercise(id: String, copy: Bool) async throws {
-        let (account, api) = try await signedIn()
-        let cached = await dao.snapshot(account)
-        guard let workout = cached.document?.workout else { return }
-        var exerciseContext = cached.catalog.contexts[id]
+        let account = try signedInAccount()
+        guard let workoutId = await dao.snapshot(account).document?.workout.id else { return }
+        let fallbackUnit = AppModel.shared.units.weightUnit
+        let added = try await dao.transaction {
+            $0.addExercise(account, workoutId: workoutId, exerciseId: id, copy: copy, fallbackUnit: fallbackUnit)
+        }
+        await updateNotification(account)
+        requestSync()
+        if let added { Task { await loadHistory(account, added) } }
+    }
+
+    /// Asks the server for the history of an exercise that was just added. Runs on its own: a gym with no signal leaves
+    /// the exercise as it was added.
+    private func loadHistory(_ account: String, _ added: AddedStrengthExercise) async {
         do {
-            // With a history to fall back on, a weak signal in the gym holds the exercise up for a few seconds only.
-            let api = try exerciseContext == nil ? api : KondisAPI(
+            let api = try await AppModel.shared.api()
+            guard AppModel.shared.settings.accountKey == account else { return }
+            // Sets may change on the screen for a few seconds only, but empty ones can wait for the answer.
+            let asking = try !added.knowsLastSession ? api : KondisAPI(
                 root: api.root,
                 accessToken: api.accessToken,
                 externalAccessToken: api.externalAccessToken,
                 transport: Self.impatient
             )
-            exerciseContext = try await api.strengthExerciseContext(id: id)
-        } catch let error where error is HTTPError || error is URLError {
-            if isCancellation(error) { throw error }
-            logFailure("Could not load the exercise's history; adding it with what is known", error)
+            let history = try await asking.strengthExerciseContext(id: added.block.exerciseId)
+            if try await dao.transaction({ $0.correct(account, added, with: history) }) { requestSync() }
+        } catch {
+            logFailure("Could not load the exercise's history; it stays as added", error)
         }
-        let fallbackUnit = AppModel.shared.units.weightUnit
-        let context = exerciseContext
-        try await dao.transaction {
-            $0.addExercise(
-                account,
-                workoutId: workout.id,
-                exerciseId: id,
-                copy: copy,
-                exerciseContext: context,
-                fallbackUnit: fallbackUnit
-            )
-        }
-        await updateNotification(account)
-        requestSync()
     }
 
     /// Applies `ops` to the cached workout `workoutId` and queues them for the server.

@@ -1,7 +1,7 @@
 import { csrfToken, parseForm } from 'src/strava/html';
 
-const SITE = 'https://www.strava.com';
-const API = `${SITE}/api/v3`;
+export const STRAVA_SITE = 'https://www.strava.com';
+const API = `${STRAVA_SITE}/api/v3`;
 const SESSION_COOKIE = '_strava4_session';
 // Strava serves its web pages to browsers; a plain fetch user agent is turned away.
 const BROWSER_AGENT =
@@ -74,7 +74,7 @@ const afterUpload = async (activityId: string, update: () => Promise<void>): Pro
   }
 };
 
-type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+export type StravaFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
@@ -102,7 +102,7 @@ class StravaSession {
   private readonly cookies = new Map<string, string>();
 
   constructor(
-    private readonly fetchImpl: Fetch,
+    private readonly fetchImpl: StravaFetch,
     cookie: string,
   ) {
     this.cookies.set(SESSION_COOKIE, cookie);
@@ -179,7 +179,7 @@ does what strava.com does in a signed-in browser, using the user's session cooki
 */
 export class StravaRepository {
   constructor(
-    private readonly fetchImpl: Fetch = (input, init) => fetch(input, init),
+    private readonly fetchImpl: StravaFetch = (input, init) => fetch(input, init),
     private readonly wait: (ms: number) => Promise<void> = (ms) =>
       new Promise((resolve) => {
         setTimeout(resolve, ms);
@@ -187,7 +187,7 @@ export class StravaRepository {
   ) {}
 
   authorizationUrl(clientId: string, redirectUri: string, state: string): string {
-    return `${SITE}/oauth/authorize?${new URLSearchParams({
+    return `${STRAVA_SITE}/oauth/authorize?${new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
       response_type: 'code',
@@ -289,7 +289,7 @@ export class StravaRepository {
   async checkSession(cookie: string): Promise<{ valid: boolean; cookie: string }> {
     const session = new StravaSession(this.fetchImpl, cookie);
     try {
-      const page = await session.signedInPage(`${SITE}/upload/select`);
+      const page = await session.signedInPage(`${STRAVA_SITE}/upload/select`);
       return { valid: csrfToken(page) !== undefined, cookie: session.cookie };
     } catch (error) {
       if (error instanceof StravaError && error.failure === 'session') {
@@ -324,7 +324,7 @@ export class StravaRepository {
     file: StravaFile,
     details: StravaDetails,
   ): Promise<StravaUploadResult> {
-    const token = csrfToken(await session.signedInPage(`${SITE}/upload/select`));
+    const token = csrfToken(await session.signedInPage(`${STRAVA_SITE}/upload/select`));
     if (!token) {
       throw new StravaError('The Strava upload page has changed and Kondis cannot read it', 'rejected');
     }
@@ -332,7 +332,7 @@ export class StravaRepository {
     form.set('_method', 'post');
     form.set('authenticity_token', token);
     form.set('files[]', new Blob([Uint8Array.from(file.bytes)]), `activity.${file.format}`);
-    const { response } = await session.request(`${SITE}/upload/files`, {
+    const { response } = await session.request(`${STRAVA_SITE}/upload/files`, {
       method: 'POST',
       body: form,
       headers: { Accept: 'application/json', 'X-CSRF-Token': token },
@@ -350,7 +350,7 @@ export class StravaRepository {
 
     for (let attempt = 0; attempt < POLL_ATTEMPTS; attempt++) {
       const progress = await session.request(
-        `${SITE}/upload/progress.json?${new URLSearchParams({ 'ids[]': uploadId })}`,
+        `${STRAVA_SITE}/upload/progress.json?${new URLSearchParams({ 'ids[]': uploadId })}`,
         {
           headers: { Accept: 'application/json' },
         },
@@ -379,7 +379,7 @@ export class StravaRepository {
   }
 
   private async sessionUpdate(session: StravaSession, activityId: string, details: StravaDetails): Promise<void> {
-    const page = await session.signedInPage(`${SITE}/activities/${activityId}/edit`);
+    const page = await session.signedInPage(`${STRAVA_SITE}/activities/${activityId}/edit`);
     const form = /<form\b[^>]*class="[^"]*edit_activity[^"]*"[\s\S]*?<\/form>/.exec(page)?.[0];
     if (!form) {
       throw new StravaError(
@@ -397,7 +397,7 @@ export class StravaRepository {
     if (details.description) {
       data[field('activity[description]', 'description')] = details.description;
     }
-    const { response } = await session.request(`${SITE}/activities/${activityId}`, {
+    const { response } = await session.request(`${STRAVA_SITE}/activities/${activityId}`, {
       method: 'POST',
       body: new URLSearchParams(data),
     });
@@ -465,7 +465,7 @@ export class StravaRepository {
   private async token(form: Record<string, string>): Promise<Record<string, unknown>> {
     let response: Response;
     try {
-      response = await this.fetchImpl(`${SITE}/oauth/token`, {
+      response = await this.fetchImpl(`${STRAVA_SITE}/oauth/token`, {
         method: 'POST',
         body: new URLSearchParams(form),
         headers: { Accept: 'application/json' },

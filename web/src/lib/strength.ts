@@ -14,6 +14,8 @@ import {
   type PlateStock,
   type WarmupStep,
 } from "../../../server/src/strength/calc.ts";
+import { loadPlates } from "../../../server/src/strength/calc.ts";
+
 export {
   addToBests,
   detectRecords,
@@ -198,6 +200,49 @@ const LB_PLATE_LOOKS: Record<number, number> = {
 /** The kilo plate whose size and colour a plate of [weight] in [unit] is drawn with. */
 export const plateLooks = (weight: number, unit: WeightUnit): number =>
   unit === "lb" ? (LB_PLATE_LOOKS[weight] ?? fromUnit(weight, "lb")) : weight;
+
+// Full competition sets of plates, so any weight a gym can load draws the way it was loaded.
+const KG_DRAWN_PLATES: PlateStock[] = [
+  25, 20, 15, 10, 5, 2.5, 2, 1.5, 1.25, 1, 0.5, 0.25,
+].map((weightKg) => ({ weightKg, count: 20 }));
+
+/** A plate on the sleeve, in millimetres from the inside of the collar; `looks` is the kilo plate it is drawn as. */
+export type DrawnPlate = {
+  x: number;
+  width: number;
+  height: number;
+  looks: number;
+};
+
+/**
+One end of a bar loaded to [kg], with the plates of [unit], heaviest first. `end` is where they stop and `short`
+is what no plate can make up, in [unit]. Null when the weight is less than the bar.
+*/
+export function drawnLoad(
+  kg: number,
+  barKg: number,
+  unit: WeightUnit,
+): { plates: DrawnPlate[]; end: number; short: number } | null {
+  const bar = unit === "lb" ? lbBar(barKg) : barKg;
+  const weight = toUnit(kg, unit);
+  if (weight < bar - 0.001) return null;
+  const load = loadPlates(
+    weight,
+    bar,
+    unit === "lb" ? LB_DRAWN_PLATES : KG_DRAWN_PLATES,
+  );
+  const gap = 3;
+  let x = barbellSpec(barKg).collarWidth + gap;
+  const plates = load.perSide.flatMap((plate) =>
+    Array.from({ length: plate.count }, () => {
+      const looks = plateLooks(plate.weightKg, unit);
+      const drawn = { x, looks, ...plateShape(looks) };
+      x += drawn.width + gap;
+      return drawn;
+    }),
+  );
+  return { plates, end: x, short: load.shortKg };
+}
 
 /** A plate a gym has, in the gym's unit. `count` is how many in all (null for no limit); `color` a picked `#rrggbb`. */
 export type GymPlate = {

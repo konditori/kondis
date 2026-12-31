@@ -302,10 +302,30 @@ export type LiveActivityListDtoOutput = {
       exerciseName: string;
       marks: Marks[];
     }[];
+    /** Each lift with a completed set, in the order of the workout */
+    lifts?: {
+      exerciseId: string;
+      exerciseName: string;
+      equipment: Equipment;
+      /** The bar the lifter loads for a barbell lift, else null */
+      barKg: number | null;
+      /** Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them */
+      sets: {
+        weightKg: number | null;
+        reps: number;
+      }[];
+    }[];
+    /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+    weightUnit?: WeightUnit;
     records: {
+      exerciseId?: string;
       exerciseName: string;
       kind: Kind;
       value: number;
+      /** The record it beat, or null the first time an exercise is done */
+      previousValue?: number | null;
+      weightKg?: number;
+      reps?: number;
     }[];
   } | null;
 }[];
@@ -356,10 +376,30 @@ export type LiveActivityDtoOutput = {
       exerciseName: string;
       marks: Marks[];
     }[];
+    /** Each lift with a completed set, in the order of the workout */
+    lifts?: {
+      exerciseId: string;
+      exerciseName: string;
+      equipment: Equipment;
+      /** The bar the lifter loads for a barbell lift, else null */
+      barKg: number | null;
+      /** Completed sets apart from warm-ups and failed sets, in the order of the workout. A lift with only warm-ups or failed sets so far gives all of them */
+      sets: {
+        weightKg: number | null;
+        reps: number;
+      }[];
+    }[];
+    /** The unit every weighted set was entered in; left out when they differ or no set had a weight */
+    weightUnit?: WeightUnit;
     records: {
+      exerciseId?: string;
       exerciseName: string;
       kind: Kind;
       value: number;
+      /** The record it beat, or null the first time an exercise is done */
+      previousValue?: number | null;
+      weightKg?: number;
+      reps?: number;
     }[];
   } | null;
 };
@@ -1110,6 +1150,39 @@ export type ActivityVideoUploadDtoOutput = {
     chunkSize: number;
   };
 };
+export type ActivityUnfinishedVideoListDtoOutput = {
+  video: {
+    id: string;
+    /** A photo or a video. Servers before videos leave it out: a photo. */
+    kind: Kind6;
+    caption: string | null;
+    sortOrder: number;
+    width: number | null;
+    height: number | null;
+    /** A video's length in milliseconds */
+    durationMs: number | null;
+    status: Status5;
+    /** How much of a video is converted, from 0 to 1, while its status is processing */
+    progress: number | null;
+    /** Why a video could not be converted */
+    error: string | null;
+    thumbnail: string | null;
+    preview: string | null;
+    /** The file as it was uploaded. Null for an API key or OAuth token without the location:read scope */
+    original: string | null;
+    /** An MP4 (H.264 and AAC) of a video that plays in every browser and phone, with byte ranges */
+    video: string | null;
+  };
+  upload: {
+    size: number;
+    /** Bytes stored so far: send the next chunk from here */
+    received: number;
+    /** The size of every chunk but the last */
+    chunkSize: number;
+  };
+  /** The name of the video file, as it was uploaded */
+  filename: string;
+}[];
 export type AuthCapabilitiesDtoOutput = {
   direct: true;
 };
@@ -3415,6 +3488,31 @@ export function activityVideoControllerCreate(
   );
 }
 /**
+ * List the videos of one of your activities that are not ready to watch
+ */
+export function activityVideoControllerList(
+  {
+    id,
+  }: {
+    id: string;
+  },
+  opts?: Oazapfts.RequestOpts,
+) {
+  return oazapfts.ok(
+    oazapfts.fetchJson<
+      | {
+          status: 200;
+          data: ActivityUnfinishedVideoListDtoOutput;
+        }
+      | {
+          status: 404;
+        }
+    >(`/activities/${encodeURIComponent(id)}/videos`, {
+      ...opts,
+    }),
+  );
+}
+/**
  * Get the upload and conversion of one of your videos
  */
 export function activityVideoControllerGet(
@@ -5309,6 +5407,19 @@ export enum Marks {
   Done = 'done',
   Record = 'record',
 }
+export enum Equipment {
+  Barbell = 'barbell',
+  Dumbbell = 'dumbbell',
+  Kettlebell = 'kettlebell',
+  Machine = 'machine',
+  Cable = 'cable',
+  Bodyweight = 'bodyweight',
+  Other = 'other',
+}
+export enum WeightUnit {
+  Kg = 'kg',
+  Lb = 'lb',
+}
 export enum Kind {
   E1Rm = 'e1rm',
   Heaviest = 'heaviest',
@@ -5392,19 +5503,6 @@ export enum ActivityTag_Output {
   WithPet = 'with_pet',
   WithKid = 'with_kid',
   ForACause = 'for_a_cause',
-}
-export enum Equipment {
-  Barbell = 'barbell',
-  Dumbbell = 'dumbbell',
-  Kettlebell = 'kettlebell',
-  Machine = 'machine',
-  Cable = 'cable',
-  Bodyweight = 'bodyweight',
-  Other = 'other',
-}
-export enum WeightUnit {
-  Kg = 'kg',
-  Lb = 'lb',
 }
 export enum BestEffortType_Output {
   $400M = '400m',

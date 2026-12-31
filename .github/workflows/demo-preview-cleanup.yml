@@ -21,11 +21,13 @@ permissions: {}
 jobs:
   teardown:
     name: Delete PR demo
+    # Dependabot runs get no secrets, and its pull requests get no Preview.
     if: >-
       ${{
         (github.event_name == 'workflow_dispatch' &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
-        github.event.pull_request.head.repo.full_name == github.repository
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]')
       }}
     runs-on: ubuntu-latest
     environment: demo
@@ -80,7 +82,9 @@ jobs:
 
       - name: Delete Cloudflare Preview and its Access application
         if: ${{ always() && env.KONDIS_DEMO_PREVIEW_WORKER_TAG != '' }}
-        run: node deployment/demo/preview.mjs delete "$PR_NUMBER"
+        env:
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: node deployment/demo/preview.mjs delete "$PR_NUMBER" "$PR_HEAD_REF"
 
       - name: Delete legacy preview Workers
         if: ${{ always() }}

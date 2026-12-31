@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ActivityImage } from "#lib/types.ts";
 import {
@@ -255,4 +255,111 @@ it("names the formats the server takes when it does not take a video's", () => {
 
   expect(error).toBe("This video format is not supported. Use .mp4, .mov.");
   expect(videoUploads.items).toEqual([]);
+});
+
+describe("videos added before the page was reloaded", () => {
+  type Video = Pick<ActivityImage, "id" | "status" | "progress" | "error">;
+  const upload = { size: 100, received: 100, chunkSize: 100 };
+  const base = { progress: null, error: null };
+  let server: Video[];
+  let requests: string[];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    server = [];
+    requests = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init: RequestInit = {}) => {
+        requests.push(`${init.method ?? "GET"} ${path}`);
+        const id = path.split("/").at(-1);
+        if (init.method === "DELETE") {
+          server = server.filter((video) => video.id !== id);
+          return new Response(null, { status: 204 });
+        }
+        if (id === "videos")
+          return Response.json(
+            server
+              .filter((video) => video.status !== "ready")
+              .map((video) => ({
+                video,
+                upload,
+                filename: `${video.id}.mov`,
+              })),
+          );
+        const video = server.find((candidate) => candidate.id === id);
+        return video
+          ? Response.json({ video, upload })
+          : new Response(null, { status: 404 });
+      }),
+    );
+  });
+
+  afterEach(() => {
+    for (const { key } of videoUploads.items) videoUploads.remove(key);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows a video the server is converting, and follows it until it is ready", async () => {
+    server = [{ ...base, id: "ride", status: "pending" }];
+    await videoUploads.resume("activity");
+    expect(videoUploads.forActivity("activity")).toMatchObject([
+      { id: "ride", name: "ride.mov", phase: "processing", progress: null },
+    ]);
+
+    server = [{ ...base, id: "ride", status: "processing", progress: 0.4 }];
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(videoUploads.items).toMatchObject([
+      { phase: "processing", progress: 0.4 },
+    ]);
+
+    server = [{ ...base, id: "ride", status: "ready" }];
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(videoUploads.items).toMatchObject([{ phase: "ready" }]);
+  });
+
+  it("shows why a video could not be converted, and removes it from the server", async () => {
+    server = [
+      {
+        ...base,
+        id: "ride",
+        status: "failed",
+        error: "The video is longer than 30 minutes",
+      },
+    ];
+    await videoUploads.resume("activity");
+    expect(videoUploads.items).toMatchObject([
+      {
+        phase: "failed",
+        error:
+          "This video could not be processed. The video is longer than 30 minutes",
+      },
+    ]);
+
+    await videoUploads.cancel(videoUploads.items[0]!.key);
+    expect(requests.at(-1)).toBe(
+      "DELETE /api/v1/activities/activity/images/ride",
+    );
+    expect(videoUploads.items).toEqual([]);
+  });
+
+  it("shows each video once", async () => {
+    server = [{ ...base, id: "ride", status: "processing" }];
+    await Promise.all([
+      videoUploads.resume("activity"),
+      videoUploads.resume("activity"),
+    ]);
+
+    expect(videoUploads.items).toHaveLength(1);
+  });
+
+  it("shows nothing when the server does not answer", async () => {
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(new Response(null, { status: 404 })),
+    );
+    await videoUploads.resume("activity");
+
+    expect(videoUploads.items).toEqual([]);
+  });
 });
