@@ -25,7 +25,6 @@
   "devDependencies": {
     "@docusaurus/types": "^3.10.2",
     "cf": "1.0.0-beta.12",
-    "prettier": "^3.9.6",
-    "raw-loader": "^4.0.2"
+    "prettier": "^3.9.6"
   }
 }

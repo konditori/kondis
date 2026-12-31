@@ -3,7 +3,7 @@ import pg from 'pg';
 import { runtimeRoleForDemoDatabase } from 'src/demo/database-lifecycle';
 import { DEMO_DATABASE_SEEDED_COMMENT } from 'src/demo/database-readiness';
 
-const usage = 'Usage: demo-database <reset | grant | mark-seeded | drop>';
+const usage = 'Usage: demo-database <reset | mark-seeded | drop>';
 
 const required = (name: string): string => {
   const value = process.env[name];
@@ -12,8 +12,6 @@ const required = (name: string): string => {
   }
   return value;
 };
-
-const quoteIdentifier = (value: string): string => `"${value.replaceAll('"', '""')}"`;
 
 const databaseName = required('KONDIS_DB_DATABASE_NAME');
 const runtimeUsername = required('KONDIS_DB_RUNTIME_USERNAME');
@@ -59,9 +57,9 @@ const ensureRuntimeRole = async (client: pg.Client): Promise<void> => {
 };
 
 const grantRuntimeAccess = async (): Promise<void> => {
-  const database = quoteIdentifier(databaseName);
-  const runtimeRole = quoteIdentifier(runtimeUsername);
-  const migratorRole = quoteIdentifier(migratorUsername);
+  const database = pg.escapeIdentifier(databaseName);
+  const runtimeRole = pg.escapeIdentifier(runtimeUsername);
+  const migratorRole = pg.escapeIdentifier(migratorUsername);
 
   await withClient(databaseName, async (client) => {
     await client.query(`REVOKE CREATE ON SCHEMA public FROM PUBLIC`);
@@ -82,8 +80,8 @@ const grantRuntimeAccess = async (): Promise<void> => {
 };
 
 const resetDatabase = async (): Promise<void> => {
-  const database = quoteIdentifier(databaseName);
-  const migratorRole = quoteIdentifier(migratorUsername);
+  const database = pg.escapeIdentifier(databaseName);
+  const migratorRole = pg.escapeIdentifier(migratorUsername);
 
   await withClient('postgres', async (client) => {
     await client.query(`SELECT pg_advisory_lock(hashtext($1))`, [`kondis-demo-database:${databaseName}`]);
@@ -98,14 +96,14 @@ const resetDatabase = async (): Promise<void> => {
 // The last seeding step. Preview Workers serve the app only once this is set.
 const markSeeded = async (): Promise<void> => {
   await withClient('postgres', async (client) => {
-    await client.query(`COMMENT ON DATABASE ${quoteIdentifier(databaseName)} IS '${DEMO_DATABASE_SEEDED_COMMENT}'`);
+    await client.query(`COMMENT ON DATABASE ${pg.escapeIdentifier(databaseName)} IS '${DEMO_DATABASE_SEEDED_COMMENT}'`);
   });
   console.log(`Marked demo database ${databaseName} as seeded`);
 };
 
 const dropDatabase = async (): Promise<void> => {
-  const database = quoteIdentifier(databaseName);
-  const runtimeRole = quoteIdentifier(runtimeUsername);
+  const database = pg.escapeIdentifier(databaseName);
+  const runtimeRole = pg.escapeIdentifier(runtimeUsername);
 
   await withClient('postgres', async (client) => {
     await client.query(`SELECT pg_advisory_lock(hashtext($1))`, [`kondis-demo-database:${databaseName}`]);
@@ -121,10 +119,6 @@ const main = async (): Promise<void> => {
   switch (process.argv[2]) {
     case 'reset': {
       await resetDatabase();
-      break;
-    }
-    case 'grant': {
-      await grantRuntimeAccess();
       break;
     }
     case 'mark-seeded': {

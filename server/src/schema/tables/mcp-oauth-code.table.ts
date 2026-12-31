@@ -1,13 +1,12 @@
-import { Column, Table, Timestamp } from 'src/schema/decorators';
+import type { Timestamp } from 'src/schema/decorators';
 
-@Table('mcp_oauth_code')
-export class McpOAuthCodeTable {
-  @Column({ type: 'text' }) hash!: string;
-  @Column({ type: 'uuid' }) user_id!: string;
-  @Column({ type: 'text' }) client_id!: string;
-  @Column({ type: 'text' }) redirect_uri!: string;
-  @Column({ type: 'text' }) challenge!: string;
-  @Column({ type: 'text' }) audience!: string;
-  @Column({ type: 'text[]' }) scopes!: string[];
-  @Column({ type: 'timestamptz' }) expires_at!: Timestamp;
+export interface McpOAuthCodeTable {
+  hash: string;
+  user_id: string;
+  client_id: string;
+  redirect_uri: string;
+  challenge: string;
+  audience: string;
+  scopes: string[];
+  expires_at: Timestamp;
 }

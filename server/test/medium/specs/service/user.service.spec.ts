@@ -39,9 +39,9 @@ describe(UserService.name, () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    users = testApp.get(UserRepository);
-    storage = testApp.get(FileSystemStorageRepository);
-    sut = testApp.get(UserService);
+    users = testApp.app.userRepository;
+    storage = testApp.app.storageRepository;
+    sut = testApp.app.userService;
   });
 
   beforeEach(async () => {

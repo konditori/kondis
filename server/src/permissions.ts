@@ -55,7 +55,6 @@ type Levels = (typeof PERMISSION_GROUPS)[number]['resources'][number]['levels'];
 // Distribute over the union so resources without a read (or edit) level still contribute their scopes.
 type ValuesOf<T> = T extends unknown ? T[keyof T] : never;
 export type Scope = ValuesOf<Levels>;
-export type PermissionLevel = 'read' | 'edit' | 'delete';
 
 const allScopes = (): Scope[] =>
   PERMISSION_GROUPS.flatMap((group) =>

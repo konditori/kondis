@@ -1,4 +1,3 @@
-import { ConsoleLogger } from 'src/logger';
 import type {
   FitLapMesg,
   FitMessages,
@@ -19,10 +18,6 @@ export class TcxDecodeError extends Error {
 }
 
 export class TcxRepository {
-  constructor(private readonly logger: ConsoleLogger) {
-    this.logger.setContext(TcxRepository.name);
-  }
-
   decode(contents: Buffer): FitMessages {
     const xml = contents.toString('utf8').trim();
     if (xml.length === 0) {
@@ -54,8 +49,8 @@ export class TcxRepository {
           distance: toNumber(point.DistanceMeters),
           heartRate: toInteger(point.HeartRateBpm?.Value),
           cadence: toInteger(point.Cadence),
-          speed: this.extractTpxNumber(point.Extensions, 'Speed'),
-          power: this.extractTpxInteger(point.Extensions, 'Watts'),
+          speed: toNumber(this.extractTpxValue(point.Extensions, 'Speed')),
+          power: toInteger(this.extractTpxValue(point.Extensions, 'Watts')),
         });
       }
 
@@ -74,7 +69,7 @@ export class TcxRepository {
     const startedAt = toDate(laps[0]?.StartTime) ?? toDate(recordMesgs[0]?.timestamp) ?? toDate(activity.Id);
     const totalElapsedTime = sumNumbers(laps.map((lap) => toNumber(lap.TotalTimeSeconds)));
     const totalDistance = sumNumbers(laps.map((lap) => toNumber(lap.DistanceMeters)));
-    const totalCalories = sumIntegers(laps.map((lap) => toInteger(lap.Calories)));
+    const totalCalories = sumNumbers(laps.map((lap) => toInteger(lap.Calories)));
 
     const sessionMesg: FitSessionMesg = {
       sport: normalizeSport(activity.Sport),
@@ -114,14 +109,6 @@ export class TcxRepository {
     return asArray(lap.Track).flatMap((track) => asArray(track.Trackpoint));
   }
 
-  private extractTpxInteger(extensions: Record<string, unknown> | undefined, key: string): number | undefined {
-    return toInteger(this.extractTpxValue(extensions, key));
-  }
-
-  private extractTpxNumber(extensions: Record<string, unknown> | undefined, key: string): number | undefined {
-    return toNumber(this.extractTpxValue(extensions, key));
-  }
-
   private extractTpxValue(extensions: Record<string, unknown> | undefined, key: string): unknown {
     const node = asRecord(extensions);
     const tpx = asRecord(node?.TPX) ?? asRecord(node?.TrackpointExtension) ?? firstObject(node);
@@ -135,11 +122,6 @@ const sumNumbers = (values: Array<number | undefined>): number | undefined => {
     return undefined;
   }
   return valid.reduce((sum, value) => sum + value, 0);
-};
-
-const sumIntegers = (values: Array<number | undefined>): number | undefined => {
-  const total = sumNumbers(values);
-  return total === undefined ? undefined : Math.round(total);
 };
 
 const maxInteger = (values: Array<number | undefined>): number | undefined => {

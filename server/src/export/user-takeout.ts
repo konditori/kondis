@@ -74,16 +74,6 @@ const storedExtension = (path: string): string => {
   return dot === -1 ? '' : file.slice(dot).toLowerCase();
 };
 
-const PHOTO_EXTENSIONS: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/png': '.png',
-  'image/webp': '.webp',
-  'image/heic': '.heic',
-  'image/heif': '.heif',
-  'image/avif': '.avif',
-  'image/gif': '.gif',
-};
-
 const metrics = (activity: ActivitySummary) => ({
   elapsed_time_s: activity.elapsed_time ?? null,
   moving_time_s: activity.moving_time ?? null,
@@ -137,21 +127,8 @@ const activityCore = (activity: ActivitySummary) => ({
   updated_at: isoOrNull(activity.updated_at),
 });
 
-const STREAM_COLUMNS = [
-  'time',
-  'latitude',
-  'longitude',
-  'altitude',
-  'distance',
-  'speed',
-  'heartrate',
-  'cadence',
-  'power',
-  'temperature',
-] as const;
-
 // streams.csv headers carry their units, so a reader needs no other document to use them.
-const STREAM_HEADERS: Record<(typeof STREAM_COLUMNS)[number], string> = {
+const STREAM_HEADERS = {
   time: 'time_s',
   latitude: 'latitude',
   longitude: 'longitude',
@@ -163,6 +140,7 @@ const STREAM_HEADERS: Record<(typeof STREAM_COLUMNS)[number], string> = {
   power: 'power_w',
   temperature: 'temperature_c',
 };
+const STREAM_COLUMNS = Object.keys(STREAM_HEADERS) as (keyof typeof STREAM_HEADERS)[];
 
 const streamsCsv = (timestamps: (string | undefined)[], streams: Map<string, number[]>): string | undefined => {
   const columns = STREAM_COLUMNS.filter((column) => streams.get(column)?.length);
@@ -314,20 +292,12 @@ export class UserTakeoutWriter {
         ]),
       ),
       ...(await this.strengthEntries()),
-      csvEntry(
-        'social/following.csv',
-        ['user_id', 'name', 'since'],
-        connections.following.map((person) => [person.id, name(person), isoOrNull(person.created_at)]),
-      ),
-      csvEntry(
-        'social/followers.csv',
-        ['user_id', 'name', 'since'],
-        connections.followers.map((person) => [person.id, name(person), isoOrNull(person.created_at)]),
-      ),
-      csvEntry(
-        'social/blocked.csv',
-        ['user_id', 'name', 'since'],
-        connections.blocked.map((person) => [person.id, name(person), isoOrNull(person.created_at)]),
+      ...(['following', 'followers', 'blocked'] as const).map((list) =>
+        csvEntry(
+          `social/${list}.csv`,
+          ['user_id', 'name', 'since'],
+          connections[list].map((person) => [person.id, name(person), isoOrNull(person.created_at)]),
+        ),
       ),
       jsonlEntry(
         'social/comments.jsonl',
@@ -620,18 +590,12 @@ export class UserTakeoutWriter {
       entries.push(textEntry(`${folder}/streams.csv`, csv));
     }
 
-    const usedNames = new Set<string>();
     const photos = (details.photos.get(activity.id) ?? []).map((photo, index) => {
       const video = photo.kind === 'video';
-      const extension =
-        (video ? undefined : PHOTO_EXTENSIONS[photo.mime_type]) ?? storedExtension(photo.storage_path) ?? '';
+      const extension = storedExtension(photo.storage_path);
       const base = slug(photo.original_name.replace(/\.[^.]+$/, '')) || (video ? 'video' : 'photo');
       const directory = video ? 'videos' : 'photos';
-      let file = `${directory}/${String(index + 1).padStart(2, '0')}-${base}${extension}`;
-      if (usedNames.has(file)) {
-        file = `${directory}/${String(index + 1).padStart(2, '0')}-${photo.id}${extension}`;
-      }
-      usedNames.add(file);
+      const file = `${directory}/${String(index + 1).padStart(2, '0')}-${base}${extension}`;
       const storagePath = photo.storage_path;
       entries.push({
         path: `${folder}/${file}`,

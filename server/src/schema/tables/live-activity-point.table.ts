@@ -1,25 +1,11 @@
-import { Column, Table, Timestamp } from 'src/schema/decorators';
+import type { Timestamp } from 'src/schema/decorators';
 
-@Table('live_activity_point')
-export class LiveActivityPointTable {
-  @Column({ type: 'text' })
-  live_activity_id!: string;
-
-  @Column({ type: 'integer' })
-  sequence!: number;
-
-  @Column({ type: 'timestamp' })
-  recorded_at!: Timestamp;
-
-  @Column({ type: 'double precision' })
-  latitude!: number;
-
-  @Column({ type: 'double precision' })
-  longitude!: number;
-
-  @Column({ type: 'double precision', nullable: true })
-  altitude!: number | null;
-
-  @Column({ type: 'real' })
-  accuracy_meters!: number;
+export interface LiveActivityPointTable {
+  live_activity_id: string;
+  sequence: number;
+  recorded_at: Timestamp;
+  latitude: number;
+  longitude: number;
+  altitude: number | null;
+  accuracy_meters: number;
 }

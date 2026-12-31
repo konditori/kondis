@@ -1,7 +1,7 @@
 import { sql } from 'kysely';
 import { randomUUID } from 'node:crypto';
 
-import { ImportProgressStatus, TakeoutImportItemKind, TakeoutImportItemTerminalStatus, TakeoutSource } from 'src/enum';
+import { ImportProgressStatus, TakeoutImportItemKind, TakeoutImportItemStatus, TakeoutSource } from 'src/enum';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { createMediumFactory } from 'test/medium.factory';
 import { createMediumTestDatabase, resetMediumTestDatabase } from 'test/medium/test-db';
@@ -28,7 +28,7 @@ describe(TakeoutRepository.name, () => {
     const store = new TakeoutRepository(db);
     const user = await createMediumFactory(db).newUser();
     const id = randomUUID();
-    await store.create(id, user.id);
+    await db.insertInto('takeout_import').values({ id, user_id: user.id }).execute();
     const items = ['a', 'b', 'c'].map((itemKey) => ({ itemKey, kind: TakeoutImportItemKind.Activity, metadata: {} }));
     await store.registerItems(id, user.id, items);
     return { store, user, id, items };
@@ -60,7 +60,7 @@ describe(TakeoutRepository.name, () => {
   it('counts only the new items when an archive is registered again, and keeps what became of the others', async () => {
     const { store, user, id, items } = await setup();
     await queue(store, id, user.id, [file('a'), file('b')]);
-    await store.completeItem(id, 'a', TakeoutImportItemTerminalStatus.Completed);
+    await store.completeItem(id, 'a', TakeoutImportItemStatus.Completed);
     await store.beginItem(id, user.id, 'c', TakeoutImportItemKind.Activity);
     const added = { itemKey: 'd', kind: TakeoutImportItemKind.Activity, metadata: {} };
 
@@ -82,7 +82,7 @@ describe(TakeoutRepository.name, () => {
       await hold.selectFrom('takeout_import').select('id').where('id', '=', id).forUpdate().execute();
       const registered = store.registerItems(id, user.id, items);
       await expect.poll(countBlocked).toBe(1);
-      const finished = store.completeItem(id, 'b', TakeoutImportItemTerminalStatus.Completed);
+      const finished = store.completeItem(id, 'b', TakeoutImportItemStatus.Completed);
       const both = Promise.allSettled([registered, finished]);
       await expect.poll(countBlocked).toBe(2);
       await hold.commit().execute();
@@ -106,10 +106,8 @@ describe(TakeoutRepository.name, () => {
     );
     expect(claims.filter(Boolean)).toHaveLength(1);
     await store.finalize(id, user.id);
-    await Promise.all(
-      Array.from({ length: 8 }, () => store.completeItem(id, 'a', TakeoutImportItemTerminalStatus.Completed)),
-    );
-    await store.completeItem(id, 'b', TakeoutImportItemTerminalStatus.Duplicate);
+    await Promise.all(Array.from({ length: 8 }, () => store.completeItem(id, 'a', TakeoutImportItemStatus.Completed)));
+    await store.completeItem(id, 'b', TakeoutImportItemStatus.Duplicate);
     await store.failItem(id, user.id, 'c', 'Invalid activity');
     await expect(store.get(id, user.id)).resolves.toMatchObject({
       status: 'completed',
@@ -231,7 +229,7 @@ describe(TakeoutRepository.name, () => {
   it('finalizes after jobs finish and preserves extraction errors', async () => {
     const { store, user, id } = await setup();
     for (const key of ['a', 'b', 'c']) {
-      await store.completeItem(id, key, TakeoutImportItemTerminalStatus.Completed);
+      await store.completeItem(id, key, TakeoutImportItemStatus.Completed);
     }
     await expect(store.get(id, user.id)).resolves.toMatchObject({ status: 'uploading' });
     await store.finalize(id, user.id, 1);
@@ -260,7 +258,7 @@ describe(TakeoutRepository.name, () => {
     const { store, user, id } = await setup();
     await store.failItem(id, user.id, 'a', 'Temporary failure');
     expect(await store.beginItem(id, user.id, 'a', TakeoutImportItemKind.Activity)).toEqual({ images: [] });
-    await store.completeItem(id, 'a', TakeoutImportItemTerminalStatus.Completed);
+    await store.completeItem(id, 'a', TakeoutImportItemStatus.Completed);
     await expect(store.get(id, user.id)).resolves.toMatchObject({ uploaded: 1, processed: 1, failed: 0 });
   });
 
@@ -273,7 +271,7 @@ describe(TakeoutRepository.name, () => {
     await expect(store.cancel(id, other.id)).resolves.toBe(false);
     await store.beginItem(id, user.id, 'a', TakeoutImportItemKind.Activity);
     await store.cancel(id, user.id);
-    await store.completeItem(id, 'a', TakeoutImportItemTerminalStatus.Completed);
+    await store.completeItem(id, 'a', TakeoutImportItemStatus.Completed);
     await expect(store.beginItem(id, user.id, 'b', TakeoutImportItemKind.Activity)).resolves.toBeUndefined();
     await store.finalize(id, user.id);
     await expect(store.get(id, user.id)).resolves.toMatchObject({ status: 'cancelled', uploaded: 1, processed: 1 });

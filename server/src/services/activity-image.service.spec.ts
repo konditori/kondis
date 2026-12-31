@@ -56,7 +56,6 @@ const anImage = (overrides: Record<string, unknown> = {}) => ({
   height: null,
   mime_type: null,
   byte_size: null,
-  processing_version: 1,
   created_at: new Date('2026-12-16T18:00:00.000Z'),
   updated_at: new Date('2026-12-16T18:00:00.000Z'),
   ...overrides,

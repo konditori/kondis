@@ -7,7 +7,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { promiseService, runEffect } from 'src/effect';
 import { ActivityType, ImportProgressStatus, JobName, QueueName, TakeoutSource } from 'src/enum';
-import { ConsoleLogger } from 'src/logger';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { DatabaseRepository } from 'src/repositories/database.repository';
 import type { EnvConfigRepository } from 'src/repositories/env-config.repository';
@@ -57,7 +56,7 @@ describe('adding a file again', () => {
       cryptoRepository: crypto,
       databaseRepository: new DatabaseRepository(db),
       eventRepository: realtime,
-      gpxRepository: new GpxRepository(new ConsoleLogger({ logLevels: [] })),
+      gpxRepository: new GpxRepository(),
       jobRepository,
       storageRepository: storage,
       takeoutRepository: takeouts,

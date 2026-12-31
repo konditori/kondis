@@ -28,9 +28,6 @@ const readDemoImageMetadata = async (): Promise<Readonly<Record<string, readonly
         imageFiles.map(async (imagePath): Promise<DemoImageMetadata> => {
           const filePath = resolve(demoMediaDirectory, 'activities', imagePath);
           const [fileStats, imageMetadata] = await Promise.all([stat(filePath), sharp(filePath).metadata()]);
-          if (imageMetadata.width === undefined || imageMetadata.height === undefined) {
-            throw new Error(`Could not read dimensions for demo image ${filePath}`);
-          }
           return {
             originalName: basename(imagePath),
             storagePath: `activities/${imagePath}`,

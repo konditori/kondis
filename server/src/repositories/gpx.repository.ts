@@ -1,16 +1,6 @@
-import { ConsoleLogger } from 'src/logger';
-import type {
-  FitLapMesg,
-  FitMessages,
-  FitRecordMesg,
-  GpxDocument,
-  GpxPoint,
-  GpxSegment,
-  ParsedPoint,
-  ParsedSegment,
-} from 'src/types';
+import type { FitLapMesg, FitMessages, FitRecordMesg, GpxDocument, GpxPoint, GpxSegment } from 'src/types';
 import { haversineDistance } from 'src/utils/geo';
-import { asArray, asRecord, firstObject, normalizeSport, toDate, toNumber } from 'src/utils/parser';
+import { asArray, asRecord, firstObject, normalizeSport, toDate, toInteger, toNumber } from 'src/utils/parser';
 import { parseXml } from 'src/utils/xml';
 
 export class GpxDecodeError extends Error {
@@ -21,10 +11,6 @@ export class GpxDecodeError extends Error {
 }
 
 export class GpxRepository {
-  constructor(private readonly logger: ConsoleLogger) {
-    this.logger.setContext(GpxRepository.name);
-  }
-
   decode(contents: Buffer): FitMessages {
     const xml = contents.toString('utf8').trim();
     if (xml.length === 0) {
@@ -44,24 +30,22 @@ export class GpxRepository {
     const lapMesgs: FitLapMesg[] = [];
     let carriedDistance = 0;
 
-    for (const segment of segments) {
-      const mapped = this.mapSegment(segment.points, carriedDistance, segment.label);
-      const lapDistance = mapped.totalDistance === undefined ? undefined : mapped.totalDistance - carriedDistance;
-      carriedDistance = mapped.totalDistance ?? carriedDistance;
-
-      for (const point of mapped.points) {
-        recordMesgs.push(point.record);
+    for (const { points } of segments) {
+      const records = this.mapSegment(points, carriedDistance);
+      const distance = records.at(-1)?.distance ?? carriedDistance;
+      const startTime = toDate(records[0]?.timestamp);
+      for (const record of records) {
+        recordMesgs.push(record);
       }
-
       lapMesgs.push({
-        startTime: mapped.startTime ?? mapped.points[0]?.timestamp,
-        totalElapsedTime: mapped.totalElapsedTime,
-        totalDistance: lapDistance,
+        startTime,
+        totalElapsedTime: this.totalElapsedTime(records, startTime),
+        totalDistance: distance - carriedDistance,
       });
+      carriedDistance = distance;
     }
 
     const startedAt = this.firstTimestamp(recordMesgs) ?? toDate(gpx.metadata?.time);
-    const totalDistance = lastFinite(recordMesgs.map((record) => record.distance));
 
     return {
       sessionMesgs: [
@@ -69,7 +53,7 @@ export class GpxRepository {
           sport: normalizeSport(gpx.metadata?.type ?? segments[0]?.label),
           startTime: startedAt,
           totalElapsedTime: this.totalElapsedTime(recordMesgs, startedAt),
-          totalDistance,
+          totalDistance: carriedDistance,
         },
       ],
       recordMesgs,
@@ -125,9 +109,9 @@ export class GpxRepository {
     return segments;
   }
 
-  private mapSegment(points: GpxPoint[], startingDistance = 0, label?: string): ParsedSegment {
-    const parsedPoints: ParsedPoint[] = [];
-    let previous: ParsedPoint | undefined;
+  private mapSegment(points: GpxPoint[], startingDistance: number): FitRecordMesg[] {
+    const records: FitRecordMesg[] = [];
+    let previous: { timestamp?: Date; lat?: number; lon?: number } | undefined;
     let totalDistance = startingDistance;
 
     for (const point of points) {
@@ -136,10 +120,10 @@ export class GpxRepository {
       const lon = toNumber(point.lon);
       const altitude = toNumber(point.ele);
       const extensions = asRecord(point.Extensions ?? point.extensions);
-      const heartRate = this.extractInteger(extensions, ['hr', 'HeartRate']);
-      const cadence = this.extractInteger(extensions, ['cad', 'cadence']);
-      const power = this.extractInteger(extensions, ['power', 'Watts']);
-      const temperature = this.extractNumber(extensions, ['atemp', 'temp', 'Temperature']);
+      const heartRate = toInteger(this.extractExtensionValue(extensions, ['hr', 'HeartRate']));
+      const cadence = toInteger(this.extractExtensionValue(extensions, ['cad', 'cadence']));
+      const power = toInteger(this.extractExtensionValue(extensions, ['power', 'Watts']));
+      const temperature = toNumber(this.extractExtensionValue(extensions, ['atemp', 'temp', 'Temperature']));
 
       let distance = totalDistance;
       let speed: number | undefined;
@@ -159,7 +143,7 @@ export class GpxRepository {
         }
       }
 
-      const record: FitRecordMesg = {
+      records.push({
         timestamp,
         positionLat: lat,
         positionLong: lon,
@@ -170,31 +154,11 @@ export class GpxRepository {
         cadence,
         power,
         temperature,
-      };
-
-      parsedPoints.push({ record, timestamp, lat, lon });
-      previous = { record, timestamp, lat, lon };
+      });
+      previous = { timestamp, lat, lon };
     }
 
-    return {
-      points: parsedPoints,
-      label,
-      startTime: parsedPoints[0]?.timestamp,
-      totalElapsedTime: this.totalElapsedTime(
-        parsedPoints.map((point) => point.record),
-        parsedPoints[0]?.timestamp,
-      ),
-      totalDistance: lastFinite(parsedPoints.map((point) => point.record.distance)),
-    };
-  }
-
-  private extractNumber(extensions: Record<string, unknown> | undefined, keys: string[]): number | undefined {
-    return toNumber(this.extractExtensionValue(extensions, keys));
-  }
-
-  private extractInteger(extensions: Record<string, unknown> | undefined, keys: string[]): number | undefined {
-    const parsed = this.extractNumber(extensions, keys);
-    return parsed === undefined ? undefined : Math.round(parsed);
+    return records;
   }
 
   // Heart rate and the like are in a TrackPointExtension. Strava writes power next to it, right under <extensions>.
@@ -243,14 +207,3 @@ export class GpxRepository {
     return Math.max(0, Math.round((lastTimestamp.getTime() - startedAt.getTime()) / 1000));
   }
 }
-
-const lastFinite = (values: Array<number | undefined>): number | undefined => {
-  for (let index = values.length - 1; index >= 0; index--) {
-    const value = values[index];
-    if (value !== undefined && Number.isFinite(value)) {
-      return value;
-    }
-  }
-
-  return undefined;
-};

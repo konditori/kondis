@@ -1,4 +1,4 @@
-import { type Expression, type ExpressionBuilder, type RawBuilder, sql } from 'kysely';
+import { type Expression, type ExpressionBuilder, expressionBuilder, type RawBuilder, sql } from 'kysely';
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres';
 
 import {
@@ -14,7 +14,7 @@ import {
 import { numberArray } from 'src/db/database';
 import { Activity, ActivityMetric, ActivityStream, type DB } from 'src/db/schema';
 import { ActivityType, BestEffortGroup, StreamType } from 'src/enum';
-import { activityVisibleTo } from 'src/repositories/social.repository';
+import { activityVisibleTo, notBlocked } from 'src/repositories/social.repository';
 import { getColumns, type Timestamp } from 'src/schema/decorators';
 import { ActivityMetricTable } from 'src/schema/tables/activity-metric.table';
 import { ActivityTable } from 'src/schema/tables/activity.table';
@@ -108,11 +108,7 @@ const feedAuthors = (viewerId: string) => sql`ARRAY(
     UNION
     SELECT followee_id FROM user_follow WHERE follower_id = ${viewerId}::uuid
   ) author
-  WHERE NOT EXISTS (
-    SELECT 1 FROM user_block b
-    WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = author.id)
-      OR (b.blocker_id = author.id AND b.blocked_id = ${viewerId}::uuid)
-  )
+  WHERE ${notBlocked(viewerId, sql.ref('author.id'))}
 )`;
 
 /**
@@ -175,6 +171,13 @@ const METRIC_EXCLUDED_COLUMNS = new Set<keyof ActivityMetric>(['activity_id']);
 const METRIC_COLUMNS = getColumns(ActivityMetricTable).filter(
   (column): column is Exclude<keyof ActivityMetric, 'activity_id'> => !METRIC_EXCLUDED_COLUMNS.has(column),
 );
+
+const selectMetrics = jsonObjectFrom(
+  expressionBuilder<DB, 'activity'>()
+    .selectFrom('activity_metric')
+    .select(METRIC_COLUMNS)
+    .whereRef('activity_metric.activity_id', '=', 'activity.id'),
+).as('metrics');
 
 type ActivityCursor = {
   startedAt: Date;
@@ -540,14 +543,7 @@ export class ActivityRepository {
       .select(ACTIVITY_COLUMNS)
       .select(selectLocation)
       .select(selectStrengthWorkoutId)
-      .select((eb) =>
-        jsonObjectFrom(
-          eb
-            .selectFrom('activity_metric')
-            .select(METRIC_COLUMNS)
-            .whereRef('activity_metric.activity_id', '=', 'activity.id'),
-        ).as('metrics'),
-      );
+      .select(selectMetrics);
   }
 
   /**
@@ -688,14 +684,7 @@ export class ActivityRepository {
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
       .select(selectLocation)
-      .select((eb) =>
-        jsonObjectFrom(
-          eb
-            .selectFrom('activity_metric')
-            .select(METRIC_COLUMNS)
-            .whereRef('activity_metric.activity_id', '=', 'activity.id'),
-        ).as('metrics'),
-      )
+      .select(selectMetrics)
       .where('activity.id', '=', id)
       .$if(!!userId, (qb) => qb.where('activity.user_id', '=', userId!))
       .forUpdate()
@@ -971,18 +960,7 @@ export class ActivityRepository {
     return updated.map(({ id }) => id);
   }
 
-  async setMetrics(activityId: string, metrics: ActivityMetrics, executor?: KondisExecutor): Promise<boolean> {
-    if (executor) {
-      return this.setMetricsWithExecutor(activityId, metrics, executor);
-    }
-    return this.db.transaction().execute((trx) => this.setMetricsWithExecutor(activityId, metrics, trx));
-  }
-
-  private async setMetricsWithExecutor(
-    activityId: string,
-    metrics: ActivityMetrics,
-    executor: KondisExecutor,
-  ): Promise<boolean> {
+  async setMetrics(activityId: string, metrics: ActivityMetrics, executor: KondisExecutor = this.db): Promise<boolean> {
     const activity = await executor.selectFrom('activity').select('id').where('id', '=', activityId).executeTakeFirst();
     if (!activity) {
       return false;
@@ -1011,14 +989,7 @@ export class ActivityRepository {
       .innerJoin('activity_route_match', 'activity_route_match.matched_activity_id', 'activity.id')
       .select(ACTIVITY_COLUMNS)
       .select(selectLocation)
-      .select((eb) =>
-        jsonObjectFrom(
-          eb
-            .selectFrom('activity_metric')
-            .select(METRIC_COLUMNS)
-            .whereRef('activity_metric.activity_id', '=', 'activity.id'),
-        ).as('metrics'),
-      )
+      .select(selectMetrics)
       .where('activity_route_match.activity_id', '=', activityId)
       .$if(!!userId, (qb) => qb.where('activity.user_id', '=', userId!))
       .orderBy('activity.started_at', options.order ?? 'asc')
@@ -1032,14 +1003,7 @@ export class ActivityRepository {
       .selectFrom('activity')
       .select(ACTIVITY_COLUMNS)
       .select(selectLocation)
-      .select((eb) =>
-        jsonObjectFrom(
-          eb
-            .selectFrom('activity_metric')
-            .select(METRIC_COLUMNS)
-            .whereRef('activity_metric.activity_id', '=', 'activity.id'),
-        ).as('metrics'),
-      )
+      .select(selectMetrics)
       .where('upload_id', '=', uploadId)
       .executeTakeFirst();
   }
@@ -1167,14 +1131,7 @@ export class ActivityRepository {
       .select(ACTIVITY_COLUMNS)
       .select(selectLocation)
       .select(includeStrength ? selectStrengthWorkoutId : sql<string | null>`NULL`.as('strength_workout_id'))
-      .select((eb) =>
-        jsonObjectFrom(
-          eb
-            .selectFrom('activity_metric')
-            .select(METRIC_COLUMNS)
-            .whereRef('activity_metric.activity_id', '=', 'activity.id'),
-        ).as('metrics'),
-      )
+      .select(selectMetrics)
       .select(includeTrack ? selectCardTrack : sql<string | null>`NULL`.as('track_geojson'))
       .orderBy('activity.started_at', 'desc')
       .orderBy('activity.id', 'desc')
@@ -1386,11 +1343,7 @@ export class ActivityRepository {
       query = query.where((eb) => matchesSearch(eb, search));
     }
     if (tags?.length) {
-      const expression =
-        tagMatch === 'all'
-          ? sql<boolean>`activity.tags @> ARRAY[${sql.join(tags)}]::text[]`
-          : sql<boolean>`activity.tags && ARRAY[${sql.join(tags)}]::text[]`;
-      query = query.where(expression);
+      query = query.where((eb) => eb('activity.tags', tagMatch === 'all' ? '@>' : '&&', eb.val(tags)));
     }
     const row = await query.executeTakeFirstOrThrow();
     return Number(row.count);

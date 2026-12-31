@@ -73,7 +73,11 @@ export const getJobOptions = (
   item: JobItem,
 ): { singletonKey?: string; singletonSeconds?: number; priority?: number } => {
   switch (item.name) {
-    case JobName.AuthCredentialCleanup: {
+    case JobName.AuthCredentialCleanup:
+    case JobName.ActivityImageGenerateQueueAll:
+    case JobName.ActivityParseQueueAll:
+    case JobName.TemporaryFileCleanup:
+    case JobName.DataExportCleanup: {
       return singleton(item.name);
     }
     case JobName.ActivityUpload: {
@@ -84,10 +88,9 @@ export const getJobOptions = (
       }
       return singleton(`${item.name}:${item.data.checksum ?? item.data.storagePath}`);
     }
-    case JobName.ActivityMetricCompute: {
-      return jobKey(`${item.name}:${item.data.id}`);
-    }
-    case JobName.ActivityBestEffortCompute: {
+    case JobName.ActivityMetricCompute:
+    case JobName.ActivityBestEffortCompute:
+    case JobName.ActivityDelete: {
       return jobKey(`${item.name}:${item.data.id}`);
     }
     // No key. Matching takes over the waiting requests, so with one an edit would wait for the matching that waits for
@@ -106,11 +109,9 @@ export const getJobOptions = (
     case JobName.ActivityManualCreate: {
       return { ...jobKey(`${item.name}:${item.data.id}`), ...(item.data.takeoutImportId && { priority: -1 }) };
     }
-    case JobName.ActivityDelete: {
-      return jobKey(`${item.name}:${item.data.id}`);
-    }
     case JobName.StrengthLogImport:
-    case JobName.StrengthRecordsRecompute: {
+    case JobName.StrengthRecordsRecompute:
+    case JobName.FileDelete: {
       return {};
     }
     case JobName.ActivityBestEffortRank: {
@@ -139,15 +140,6 @@ export const getJobOptions = (
     case JobName.ActivityImageGenerateThumbnails: {
       return { ...jobKey(`${item.name}:${item.data.id}`), priority: -1 };
     }
-    case JobName.ActivityImageGenerateQueueAll: {
-      return singleton(item.name);
-    }
-    case JobName.ActivityParseQueueAll: {
-      return singleton(item.name);
-    }
-    case JobName.TemporaryFileCleanup: {
-      return singleton(item.name);
-    }
     case JobName.StravaExport: {
       return jobKey(`${item.name}:${item.data.activityId}`);
     }
@@ -157,17 +149,11 @@ export const getJobOptions = (
     case JobName.DataExportBuild: {
       return jobKey(`${item.name}:${item.data.exportId}:${item.data.pass}`);
     }
-    case JobName.DataExportCleanup: {
-      return singleton(item.name);
-    }
     case JobName.StrengthTakeoutImport: {
       return jobKey(`${item.name}:${item.data.storagePath}`);
     }
     case JobName.UserAvatarUpload: {
       return item.data.storagePath ? {} : { ...jobKey(`${item.name}:${item.data.userId}`), priority: -1 };
-    }
-    case JobName.FileDelete: {
-      return {};
     }
   }
 };
@@ -230,7 +216,6 @@ export const JOB_LOST_PARSE_LIMIT = 3;
 export const JOB_LOST_PARSE_SPACING_SECONDS = 60;
 export const JOB_EXPIRE_SECONDS = 900;
 export const JOB_RETENTION_SECONDS = 7 * 24 * 60 * 60;
-export const JOB_CRON = true;
 
 export type JobFailureTransition = {
   delaySeconds: number;

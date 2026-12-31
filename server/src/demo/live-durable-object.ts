@@ -5,7 +5,6 @@ import { haversineDistance } from 'src/utils/geo';
 const TICK_MS = 10_000;
 const STARTED_AT_KEY = 'demo-live-tracker-started-at-v2';
 const CLIENT_SESSION_ID_KEY = 'demo-live-tracker-client-session-id-v2';
-const COMPLETED_KEY = 'demo-live-tracker-completed-v2';
 
 const DISTANCE_METERS_BY_POINT: number[] = [];
 for (let pointIndex = 0; pointIndex < aargau.length; pointIndex += 1) {
@@ -35,7 +34,7 @@ export type DemoLiveIngestionBinding = {
 type DemoLiveTrackerState = {
   storage: {
     get: <T>(key: string) => Promise<T | undefined>;
-    put: (key: string, value: boolean | number | string) => Promise<void>;
+    put: (key: string, value: number | string) => Promise<void>;
     delete: (key: string) => Promise<boolean>;
     setAlarm: (scheduledTime: number | Date) => Promise<void>;
   };
@@ -46,12 +45,6 @@ type DemoLiveTrackerEnv = {
 };
 
 export class DemoLiveTracker {
-  private startedAt?: number;
-  private startedAtPromise?: Promise<number>;
-  private clientSessionId?: string;
-  private clientSessionIdPromise?: Promise<string>;
-  private completed?: boolean;
-
   constructor(
     private readonly state: DemoLiveTrackerState,
     private readonly env: DemoLiveTrackerEnv,
@@ -63,23 +56,15 @@ export class DemoLiveTracker {
       return new Response('Not Found', { status: 404 });
     }
     try {
-      if (await this.isCompleted()) {
-        await this.reset();
-      }
       await this.ingest();
       return new Response(null, { status: 204 });
     } finally {
-      if (!(await this.isCompleted())) {
-        await this.scheduleNextTick();
-      }
+      await this.scheduleNextTick();
     }
   }
 
   async alarm(): Promise<void> {
     try {
-      if (await this.isCompleted()) {
-        await this.reset();
-      }
       await this.ingest();
     } catch (error) {
       console.error('Demo live tracker ingestion failed', {
@@ -88,9 +73,7 @@ export class DemoLiveTracker {
     } finally {
       // Keep the simulated device alive through transient API failures. Durable
       // Object alarms only retry a finite number of uncaught failures.
-      if (!(await this.isCompleted())) {
-        await this.scheduleNextTick();
-      }
+      await this.scheduleNextTick();
     }
   }
 
@@ -140,57 +123,27 @@ export class DemoLiveTracker {
     }
   }
 
-  private async getStartedAt(): Promise<number> {
-    if (this.startedAt !== undefined) {
-      return this.startedAt;
-    }
-    this.startedAtPromise ??= (async () => {
-      const stored = await this.state.storage.get<number>(STARTED_AT_KEY);
-      const startedAt = stored ?? Date.now();
-      if (stored === undefined) {
-        await this.state.storage.put(STARTED_AT_KEY, startedAt);
-      }
-      this.startedAt = startedAt;
-      return startedAt;
-    })();
-    return this.startedAtPromise;
+  private getStartedAt(): Promise<number> {
+    return this.stored(STARTED_AT_KEY, () => Date.now());
   }
 
-  private async getClientSessionId(): Promise<string> {
-    if (this.clientSessionId !== undefined) {
-      return this.clientSessionId;
-    }
-    this.clientSessionIdPromise ??= (async () => {
-      const stored = await this.state.storage.get<string>(CLIENT_SESSION_ID_KEY);
-      const clientSessionId = stored ?? crypto.randomUUID();
-      if (stored === undefined) {
-        await this.state.storage.put(CLIENT_SESSION_ID_KEY, clientSessionId);
-      }
-      this.clientSessionId = clientSessionId;
-      return clientSessionId;
-    })();
-    return this.clientSessionIdPromise;
+  private getClientSessionId(): Promise<string> {
+    return this.stored(CLIENT_SESSION_ID_KEY, () => crypto.randomUUID());
   }
 
-  private async isCompleted(): Promise<boolean> {
-    if (this.completed !== undefined) {
-      return this.completed;
+  // A Durable Object takes no other event while it waits for its storage, so nothing else can fill the key meanwhile.
+  private async stored<T extends number | string>(key: string, initial: () => T): Promise<T> {
+    const stored = await this.state.storage.get<T>(key);
+    if (stored !== undefined) {
+      return stored;
     }
-    this.completed = (await this.state.storage.get<boolean>(COMPLETED_KEY)) ?? false;
-    return this.completed;
+    const value = initial();
+    await this.state.storage.put(key, value);
+    return value;
   }
 
   private async reset(): Promise<void> {
-    await Promise.all([
-      this.state.storage.delete(STARTED_AT_KEY),
-      this.state.storage.delete(CLIENT_SESSION_ID_KEY),
-      this.state.storage.delete(COMPLETED_KEY),
-    ]);
-    this.startedAt = undefined;
-    this.startedAtPromise = undefined;
-    this.clientSessionId = undefined;
-    this.clientSessionIdPromise = undefined;
-    this.completed = false;
+    await Promise.all([this.state.storage.delete(STARTED_AT_KEY), this.state.storage.delete(CLIENT_SESSION_ID_KEY)]);
   }
 
   private async scheduleNextTick(): Promise<void> {

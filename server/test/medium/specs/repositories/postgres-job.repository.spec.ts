@@ -148,7 +148,8 @@ describe(PostgresJobRepository.name, () => {
     await jobs.queue({ name: JobName.AuthCredentialCleanup, data: {} });
     const transport = new CloudflareQueueRepository({
       [QueueName.BackgroundTask]: {
-        send: () => Promise.reject(new Error('transport unavailable')),
+        send: () => Promise.resolve(),
+        sendBatch: () => Promise.reject(new Error('transport unavailable')),
       },
     });
 

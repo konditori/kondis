@@ -1,8 +1,6 @@
-import { fileURLToPath } from 'node:url';
-
 import { createCloudNodeProcessorComposition } from 'src/composition.cloud-node';
 
-export const bootstrapCloudNodeProcessor = async () => {
+const bootstrapCloudNodeProcessor = async () => {
   if (process.env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED !== 'true') {
     throw new Error('KONDIS_CLOUD_NODE_PROCESSOR_ENABLED=true is required for the cloud Node processor');
   }
@@ -31,12 +29,9 @@ export const bootstrapCloudNodeProcessor = async () => {
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  return processor;
 };
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  void bootstrapCloudNodeProcessor().catch((error: unknown) => {
-    console.error(error);
-    process.exitCode = 1;
-  });
-}
+void bootstrapCloudNodeProcessor().catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

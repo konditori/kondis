@@ -1,4 +1,4 @@
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 import type { DatabaseConfig, EnvData } from 'src/types';
 
 export type ConfigEnvironment = Readonly<Record<string, string | undefined>>;
@@ -71,7 +71,7 @@ const getEnv = (environment: ConfigEnvironment): EnvData => {
 };
 
 export class EnvConfigRepository {
-  private readonly logger = new Logger(EnvConfigRepository.name);
+  private readonly logger = new ConsoleLogger(EnvConfigRepository.name);
   private readonly environment: ConfigEnvironment;
   private envCache: EnvData | undefined;
 

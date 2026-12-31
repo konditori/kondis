@@ -1,37 +1,15 @@
-import { Column, Generated, PrimaryGeneratedColumn, Table, Timestamp } from 'src/schema/decorators';
+import type { Generated, Timestamp } from 'src/schema/decorators';
 
-@Table('lap')
-export class LapTable {
-  @PrimaryGeneratedColumn()
-  id!: Generated<string>;
-
-  @Column({ type: 'text' })
-  activity_id!: string;
-
-  @Column({ type: 'integer' })
-  lap_index!: number;
-
-  @Column({ type: 'timestamp', nullable: true })
-  started_at!: Timestamp | null;
-
-  @Column({ type: 'integer', nullable: true })
-  elapsed_time!: number | null;
-
-  @Column({ type: 'integer', nullable: true })
-  moving_time!: number | null;
-
-  @Column({ type: 'double precision', nullable: true })
-  distance!: number | null;
-
-  @Column({ type: 'integer', nullable: true })
-  avg_hr!: number | null;
-
-  @Column({ type: 'integer', nullable: true })
-  max_hr!: number | null;
-
-  @Column({ type: 'integer', nullable: true })
-  avg_power!: number | null;
-
-  @Column({ type: 'double precision', nullable: true })
-  avg_speed_mps!: number | null;
+export interface LapTable {
+  id: Generated<string>;
+  activity_id: string;
+  lap_index: number;
+  started_at: Timestamp | null;
+  elapsed_time: number | null;
+  moving_time: number | null;
+  distance: number | null;
+  avg_hr: number | null;
+  max_hr: number | null;
+  avg_power: number | null;
+  avg_speed_mps: number | null;
 }

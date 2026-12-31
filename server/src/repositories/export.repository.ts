@@ -1,14 +1,10 @@
 import { sql } from 'kysely';
 
+import { jsonb } from 'src/db/database';
 import type { DataExport, NewDataExport } from 'src/db/schema';
 import { DataExportScope, DataExportStatus } from 'src/enum';
 import type { ExportCursor, ExportPart, ExportProgress } from 'src/export/types';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
-
-/**
-Pass objects and arrays to jsonb columns as text; node-postgres would turn an array into a Postgres array.
-*/
-const jsonb = (value: unknown) => sql<never>`${JSON.stringify(value)}::jsonb`;
 
 // Rows read at a time for a server export. A row with a track or a stream can be megabytes of text.
 const ROW_PAGE = 2000;
@@ -23,7 +19,7 @@ export type ExportActivityKey = { startedAt: string; id: string };
 
 /**
 Rows behind takeouts and server exports: the export records themselves, and the reads that gather one user's
-data. Reads take an executor so a pass can run them inside one snapshot.
+data. The reads of a server export take an executor, so that all of them see one snapshot.
 */
 export class ExportRepository {
   constructor(private readonly db: KondisDatabase) {}
@@ -78,9 +74,6 @@ export class ExportRepository {
   the export is finished or gone.
   */
   async commitParts(id: string, parts: ExportPart[], cursor: ExportCursor, progress: ExportProgress): Promise<boolean> {
-    if (parts.length === 0) {
-      return true;
-    }
     const first = Math.min(...parts.map((part) => part.index));
     const result = await this.db
       .updateTable('data_export')
@@ -94,14 +87,6 @@ export class ExportRepository {
       .where(sql<number>`jsonb_array_length(parts)`, '=', first - 1)
       .executeTakeFirst();
     return result.numUpdatedRows > 0n;
-  }
-
-  async setProgress(id: string, progress: ExportProgress): Promise<void> {
-    await this.db
-      .updateTable('data_export')
-      .set({ progress: jsonb(progress) })
-      .where('id', '=', id)
-      .execute();
   }
 
   // Only a running export: one that was marked failed or deleted meanwhile stays that way.
@@ -149,8 +134,8 @@ export class ExportRepository {
 
   // --- One user's data ---
 
-  getUser(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  getUser(userId: string) {
+    return this.db
       .selectFrom('user')
       .select([
         'id',
@@ -168,8 +153,8 @@ export class ExportRepository {
       .executeTakeFirst();
   }
 
-  getMcpPreference(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  getMcpPreference(userId: string) {
+    return this.db
       .selectFrom('mcp_preference')
       .select(['timezone', 'units'])
       .where('user_id', '=', userId)
@@ -177,8 +162,8 @@ export class ExportRepository {
   }
 
   // Every activity's summary row, oldest first, with its metrics, its original file and where it took place.
-  listActivitySummaries(userId: string, createdBefore: Date, executor: KondisExecutor = this.db) {
-    return this.activitySummaryQuery(executor)
+  listActivitySummaries(userId: string, createdBefore: Date) {
+    return this.activitySummaryQuery()
       .where('activity.user_id', '=', userId)
       .where('activity.created_at', '<=', createdBefore)
       .orderBy('activity.started_at')
@@ -187,14 +172,8 @@ export class ExportRepository {
   }
 
   // The next page of activities after `after`, in the order listActivitySummaries returns them.
-  listActivityPage(
-    userId: string,
-    createdBefore: Date,
-    after: ExportActivityKey | undefined,
-    limit: number,
-    executor: KondisExecutor = this.db,
-  ) {
-    let query = this.activitySummaryQuery(executor)
+  listActivityPage(userId: string, createdBefore: Date, after: ExportActivityKey | undefined, limit: number) {
+    let query = this.activitySummaryQuery()
       .where('activity.user_id', '=', userId)
       .where('activity.created_at', '<=', createdBefore);
     if (after) {
@@ -208,8 +187,8 @@ export class ExportRepository {
     return query.orderBy('activity.started_at').orderBy('activity.id').limit(limit).execute();
   }
 
-  private activitySummaryQuery(executor: KondisExecutor) {
-    return executor
+  private activitySummaryQuery() {
+    return this.db
       .selectFrom('activity')
       .leftJoin('activity_metric', 'activity_metric.activity_id', 'activity.id')
       .leftJoin('upload', 'upload.id', 'activity.upload_id')
@@ -252,11 +231,8 @@ export class ExportRepository {
       ]);
   }
 
-  listLaps(activityIds: string[], executor: KondisExecutor = this.db) {
-    if (activityIds.length === 0) {
-      return Promise.resolve([]);
-    }
-    return executor
+  listLaps(activityIds: string[]) {
+    return this.db
       .selectFrom('lap')
       .select([
         'activity_id',
@@ -276,22 +252,16 @@ export class ExportRepository {
       .execute();
   }
 
-  listStreams(activityIds: string[], executor: KondisExecutor = this.db) {
-    if (activityIds.length === 0) {
-      return Promise.resolve([]);
-    }
-    return executor
+  listStreams(activityIds: string[]) {
+    return this.db
       .selectFrom('activity_stream')
       .select(['activity_id', 'type', 'data'])
       .where('activity_id', 'in', activityIds)
       .execute();
   }
 
-  listBestEfforts(activityIds: string[], executor: KondisExecutor = this.db) {
-    if (activityIds.length === 0) {
-      return Promise.resolve([]);
-    }
-    return executor
+  listBestEfforts(activityIds: string[]) {
+    return this.db
       .selectFrom('activity_best_effort')
       .select([
         'activity_id',
@@ -312,11 +282,8 @@ export class ExportRepository {
   }
 
   // Photos and videos with the stored file of each one's original. Videos are exported once they are converted.
-  listPhotos(activityIds: string[], executor: KondisExecutor = this.db) {
-    if (activityIds.length === 0) {
-      return Promise.resolve([]);
-    }
-    return executor
+  listPhotos(activityIds: string[]) {
+    return this.db
       .selectFrom('activity_image')
       .innerJoin('activity_image_file', (join) =>
         join
@@ -348,11 +315,8 @@ export class ExportRepository {
   }
 
   // Comments on these activities, by anyone, with the names their authors have now.
-  listCommentsOn(activityIds: string[], executor: KondisExecutor = this.db) {
-    if (activityIds.length === 0) {
-      return Promise.resolve([]);
-    }
-    return executor
+  listCommentsOn(activityIds: string[]) {
+    return this.db
       .selectFrom('activity_comment')
       .innerJoin('user', 'user.id', 'activity_comment.user_id')
       .select([
@@ -370,11 +334,8 @@ export class ExportRepository {
       .execute();
   }
 
-  listLikesOn(activityIds: string[], executor: KondisExecutor = this.db) {
-    if (activityIds.length === 0) {
-      return Promise.resolve([]);
-    }
-    return executor
+  listLikesOn(activityIds: string[]) {
+    return this.db
       .selectFrom('activity_like')
       .innerJoin('user', 'user.id', 'activity_like.user_id')
       .select([
@@ -390,8 +351,8 @@ export class ExportRepository {
   }
 
   // Comments this person wrote, on anyone's activity.
-  listCommentsBy(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listCommentsBy(userId: string) {
+    return this.db
       .selectFrom('activity_comment')
       .innerJoin('activity', 'activity.id', 'activity_comment.activity_id')
       .innerJoin('user as owner', 'owner.id', 'activity.user_id')
@@ -412,8 +373,8 @@ export class ExportRepository {
       .execute();
   }
 
-  listLikesBy(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listLikesBy(userId: string) {
+    return this.db
       .selectFrom('activity_like')
       .innerJoin('activity', 'activity.id', 'activity_like.activity_id')
       .innerJoin('user as owner', 'owner.id', 'activity.user_id')
@@ -432,24 +393,24 @@ export class ExportRepository {
   }
 
   // The people this person follows, the people following them, and the people they block.
-  async listConnections(userId: string, executor: KondisExecutor = this.db) {
+  async listConnections(userId: string) {
     const person = ['user.id', 'user.first_name', 'user.last_name'] as const;
     const [following, followers, blocked] = await Promise.all([
-      executor
+      this.db
         .selectFrom('user_follow')
         .innerJoin('user', 'user.id', 'user_follow.followee_id')
         .select([...person, 'user_follow.created_at'])
         .where('user_follow.follower_id', '=', userId)
         .orderBy('user_follow.created_at')
         .execute(),
-      executor
+      this.db
         .selectFrom('user_follow')
         .innerJoin('user', 'user.id', 'user_follow.follower_id')
         .select([...person, 'user_follow.created_at'])
         .where('user_follow.followee_id', '=', userId)
         .orderBy('user_follow.created_at')
         .execute(),
-      executor
+      this.db
         .selectFrom('user_block')
         .innerJoin('user', 'user.id', 'user_block.blocked_id')
         .select([...person, 'user_block.created_at'])
@@ -460,8 +421,8 @@ export class ExportRepository {
     return { following, followers, blocked };
   }
 
-  listWorkouts(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listWorkouts(userId: string) {
+    return this.db
       .selectFrom('strength_workout')
       .selectAll()
       .where('user_id', '=', userId)
@@ -471,8 +432,8 @@ export class ExportRepository {
   }
 
   // Every block of this person's workouts with its exercise, in workout order.
-  listBlocks(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listBlocks(userId: string) {
+    return this.db
       .selectFrom('strength_block')
       .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
       .innerJoin('exercise', 'exercise.id', 'strength_block.exercise_id')
@@ -493,8 +454,8 @@ export class ExportRepository {
       .execute();
   }
 
-  listSets(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listSets(userId: string) {
+    return this.db
       .selectFrom('strength_set')
       .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
       .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
@@ -524,8 +485,8 @@ export class ExportRepository {
       .execute();
   }
 
-  listRecords(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listRecords(userId: string) {
+    return this.db
       .selectFrom('strength_record')
       .innerJoin('exercise', 'exercise.id', 'strength_record.exercise_id')
       .select([
@@ -545,8 +506,8 @@ export class ExportRepository {
       .execute();
   }
 
-  listRoutines(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listRoutines(userId: string) {
+    return this.db
       .selectFrom('strength_routine')
       .select(['id', 'name', 'notes', 'position', 'plan', 'last_used_at', 'created_at', 'updated_at'])
       .where('user_id', '=', userId)
@@ -555,8 +516,8 @@ export class ExportRepository {
   }
 
   // Exercises this person created, and built-in ones their workouts, routines or preferences use.
-  listExercises(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listExercises(userId: string) {
+    return this.db
       .selectFrom('exercise')
       .select([
         'id',
@@ -599,12 +560,12 @@ export class ExportRepository {
       .execute();
   }
 
-  getStrengthPreference(userId: string, executor: KondisExecutor = this.db) {
-    return executor.selectFrom('strength_preference').selectAll().where('user_id', '=', userId).executeTakeFirst();
+  getStrengthPreference(userId: string) {
+    return this.db.selectFrom('strength_preference').selectAll().where('user_id', '=', userId).executeTakeFirst();
   }
 
-  listExercisePreferences(userId: string, executor: KondisExecutor = this.db) {
-    return executor
+  listExercisePreferences(userId: string) {
+    return this.db
       .selectFrom('strength_exercise_preference')
       .selectAll()
       .where('user_id', '=', userId)
@@ -682,13 +643,6 @@ export class ExportRepository {
       yield rows.map(({ row }) => row);
     } while (count === limit);
     await sql`CLOSE export_rows`.execute(executor);
-  }
-
-  async countRows(table: string, executor: KondisExecutor): Promise<number> {
-    const result = await sql<{ count: string | number }>`SELECT count(*) AS count FROM ${sql.table(table)}`.execute(
-      executor,
-    );
-    return Number(result.rows[0]?.count ?? 0);
   }
 }
 

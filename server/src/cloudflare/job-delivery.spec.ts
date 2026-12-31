@@ -11,6 +11,7 @@ import type { ClaimedJob, PostgresJobRepository } from 'src/repositories/postgre
 import { PostgresJobService } from 'src/services/postgres-job.service';
 
 const service = () => new PostgresJobService({} as PostgresJobRepository, vi.fn(), { hasHandler: () => false });
+const success = () => Effect.succeed(JobStatus.Success);
 
 describe(handleQueueBatch.name, () => {
   afterEach(() => vi.restoreAllMocks());
@@ -131,9 +132,16 @@ describe(handleQueueBatch.name, () => {
 
   it('registers exactly the Worker-owned handler subset', () => {
     const handlers = createWorkerJobHandlers({
-      authService: {
-        handleCredentialCleanup: () => Effect.succeed(JobStatus.Success),
+      authService: { handleCredentialCleanup: success },
+      activityService: {
+        handleActivityBestEffortCompute: success,
+        handleActivityBestEffortRank: success,
+        handleActivityManualCreate: success,
+        handleActivityMetricCompute: success,
+        handleActivityParse: success,
+        handleActivityRouteMatchCompute: success,
       },
+      strengthService: { handleStrengthLogImport: success, handleRecordsRecompute: success },
     });
 
     expect(Object.keys(handlers).sort()).toEqual(

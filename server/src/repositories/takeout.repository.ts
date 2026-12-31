@@ -1,15 +1,15 @@
-import { sql } from 'kysely';
+import { type Selectable, sql } from 'kysely';
 
 import {
-  ImportProgressStatus as ImportProgressStatusEnum,
+  ImportProgressStatus,
   TakeoutImportItemKind,
   TakeoutImportItemStatus,
-  TakeoutImportItemTerminalStatus,
+  type TakeoutImportItemTerminalStatus,
   type TakeoutSource,
 } from 'src/enum';
+import type { TakeoutImportTable } from 'src/schema/tables/takeout-import.table';
 import type {
   ImportProgress,
-  ImportProgressStatus,
   KondisDatabase,
   KondisTransaction,
   TakeoutArchive,
@@ -28,8 +28,8 @@ const terminalItemStates: Set<TakeoutImportItemStatus> = new Set([
   TakeoutImportItemStatus.Duplicate,
 ]);
 const activeImportStates: Set<ImportProgressStatus> = new Set([
-  ImportProgressStatusEnum.Cancelled,
-  ImportProgressStatusEnum.Completed,
+  ImportProgressStatus.Cancelled,
+  ImportProgressStatus.Completed,
 ]);
 const pendingItemStates: Set<TakeoutImportItemStatus> = new Set([
   TakeoutImportItemStatus.Pending,
@@ -43,11 +43,11 @@ const unfinishedItemStates = [
 const TAKEOUT_ITEM_PHOTO_LIMIT = 100;
 // Items of one insert: a statement takes at most 65,535 parameters, and an item is four of them.
 const INSERT_CHUNK_ITEMS = 5000;
-const finishedImportStates = [
-  ImportProgressStatusEnum.Completed,
-  ImportProgressStatusEnum.Failed,
-  ImportProgressStatusEnum.Cancelled,
-] as const;
+export const finishedImportStates: readonly ImportProgressStatus[] = [
+  ImportProgressStatus.Completed,
+  ImportProgressStatus.Failed,
+  ImportProgressStatus.Cancelled,
+];
 const progressColumns = [
   'id',
   'user_id',
@@ -67,6 +67,8 @@ const progressColumns = [
   'created_at',
   'updated_at',
 ] as const;
+
+type TakeoutImportRow = Selectable<TakeoutImportTable>;
 
 export type TakeoutChunkResult =
   | { outcome: 'stored'; progress: ImportProgress; complete: boolean }
@@ -109,30 +111,8 @@ export type QueuedTakeoutActivity = { itemKey: string; images: IActivityImageSta
 
 const isTerminal = (status: TakeoutImportItemStatus): boolean => terminalItemStates.has(status);
 
-const toItemStatus = (status: TakeoutImportItemTerminalStatus): TakeoutImportItemStatus => {
-  switch (status) {
-    case TakeoutImportItemTerminalStatus.Completed: {
-      return TakeoutImportItemStatus.Completed;
-    }
-    case TakeoutImportItemTerminalStatus.Failed: {
-      return TakeoutImportItemStatus.Failed;
-    }
-    case TakeoutImportItemTerminalStatus.Duplicate: {
-      return TakeoutImportItemStatus.Duplicate;
-    }
-  }
-};
-
 export class TakeoutRepository {
   constructor(private readonly db: KondisDatabase) {}
-
-  async create(
-    importId: string,
-    userId: string,
-    status: ImportProgressStatus = ImportProgressStatusEnum.Scanning,
-  ): Promise<void> {
-    await this.db.insertInto('takeout_import').values({ id: importId, user_id: userId, status }).execute();
-  }
 
   async get(importId: string, userId: string): Promise<ImportProgress | undefined> {
     const progress = await this.db
@@ -171,10 +151,10 @@ export class TakeoutRepository {
     return this.db.transaction().execute(async (trx) => {
       const abandoned = await trx
         .updateTable('takeout_import')
-        .set({ status: ImportProgressStatusEnum.Cancelled, archive_stored: false })
+        .set({ status: ImportProgressStatus.Cancelled, archive_stored: false })
         .where('user_id', '=', userId)
         .where('source', '=', source)
-        .where('status', '=', ImportProgressStatusEnum.Receiving)
+        .where('status', '=', ImportProgressStatus.Receiving)
         .returning(['id', 'archive_size', 'archive_chunk_size'])
         .execute();
       await trx
@@ -183,7 +163,7 @@ export class TakeoutRepository {
           id: importId,
           user_id: userId,
           source,
-          status: ImportProgressStatusEnum.Receiving,
+          status: ImportProgressStatus.Receiving,
           archive_name: archive.name,
           archive_size: archive.size,
           archive_chunk_size: archive.chunkSize,
@@ -221,7 +201,7 @@ export class TakeoutRepository {
       if (offset < received) {
         return { outcome: 'replayed', progress } as const;
       }
-      if (progress.status !== ImportProgressStatusEnum.Receiving || offset > received) {
+      if (progress.status !== ImportProgressStatus.Receiving || offset > received) {
         return { outcome: 'conflict', progress } as const;
       }
       await store();
@@ -230,7 +210,7 @@ export class TakeoutRepository {
         .updateTable('takeout_import')
         .set({
           archive_received: received + length,
-          ...(complete && { status: ImportProgressStatusEnum.Scanning }),
+          ...(complete && { status: ImportProgressStatus.Scanning }),
         })
         .where('id', '=', importId)
         .returning(progressColumns)
@@ -243,9 +223,9 @@ export class TakeoutRepository {
   async fail(importId: string, error: string): Promise<void> {
     await this.db
       .updateTable('takeout_import')
-      .set({ status: ImportProgressStatusEnum.Failed, error: error.slice(0, TAKEOUT_ITEM_ERROR_LENGTH) })
+      .set({ status: ImportProgressStatus.Failed, error: error.slice(0, TAKEOUT_ITEM_ERROR_LENGTH) })
       .where('id', '=', importId)
-      .where('status', 'not in', [...finishedImportStates])
+      .where('status', 'not in', finishedImportStates)
       .execute();
   }
 
@@ -260,15 +240,15 @@ export class TakeoutRepository {
   async releaseArchives(staleBefore: Date, failure: string): Promise<StoredTakeoutArchive[]> {
     await this.db
       .updateTable('takeout_import')
-      .set({ status: ImportProgressStatusEnum.Failed, error: failure })
-      .where('status', '=', ImportProgressStatusEnum.Receiving)
+      .set({ status: ImportProgressStatus.Failed, error: failure })
+      .where('status', '=', ImportProgressStatus.Receiving)
       .where('updated_at', '<', staleBefore)
       .execute();
     const rows = await this.db
       .selectFrom('takeout_import')
       .select(['id', 'archive_size', 'archive_chunk_size'])
       .where('archive_stored', '=', true)
-      .where('status', 'in', [...finishedImportStates])
+      .where('status', 'in', finishedImportStates)
       .execute();
     return rows.flatMap((row) => this.storedArchive(row));
   }
@@ -319,11 +299,10 @@ export class TakeoutRepository {
         .updateTable('takeout_import')
         .set({
           total: sql<number>`COALESCE(total, 0) + ${inserted}`,
-          status: ImportProgressStatusEnum.Uploading,
+          status: ImportProgressStatus.Uploading,
           error: null,
         })
         .where('id', '=', importId)
-        .where('status', 'not in', [ImportProgressStatusEnum.Cancelled, ImportProgressStatusEnum.Completed])
         .execute();
 
       const pending = await trx
@@ -509,14 +488,10 @@ export class TakeoutRepository {
   }
 
   async failItem(importId: string, userId: string, itemKey: string, error: string): Promise<boolean> {
-    return this.finishItem(importId, itemKey, TakeoutImportItemTerminalStatus.Failed, error, {
+    return this.finishItem(importId, itemKey, TakeoutImportItemStatus.Failed, error, {
       userId,
-      unless: [ImportProgressStatusEnum.Cancelled],
+      unless: [ImportProgressStatus.Cancelled],
     });
-  }
-
-  async failJobItem(importId: string, itemKey: string, error: string): Promise<boolean> {
-    return this.finishItem(importId, itemKey, TakeoutImportItemTerminalStatus.Failed, error);
   }
 
   async finalize(importId: string, userId: string, extractionErrors = 0): Promise<ImportProgress | undefined> {
@@ -528,11 +503,16 @@ export class TakeoutRepository {
       }
       await trx
         .updateTable('takeout_import')
-        .set({ status: ImportProgressStatusEnum.Processing, ...(message && { error: message }) })
+        .set({ status: ImportProgressStatus.Processing, ...(message && { error: message }) })
         .where('id', '=', importId)
         .execute();
       await this.recountUploaded(trx, importId);
-      await this.completeIfReady(trx, importId);
+      await trx
+        .updateTable('takeout_import')
+        .set({ status: ImportProgressStatus.Completed })
+        .where('id', '=', importId)
+        .where(sql<boolean>`processed >= COALESCE(total, 0)`)
+        .execute();
     });
     return this.get(importId, userId);
   }
@@ -540,10 +520,10 @@ export class TakeoutRepository {
   async cancel(importId: string, userId: string): Promise<boolean> {
     const result = await this.db
       .updateTable('takeout_import')
-      .set({ status: ImportProgressStatusEnum.Cancelled })
+      .set({ status: ImportProgressStatus.Cancelled })
       .where('id', '=', importId)
       .where('user_id', '=', userId)
-      .where('status', 'not in', [ImportProgressStatusEnum.Completed, ImportProgressStatusEnum.Cancelled])
+      .where('status', 'not in', [ImportProgressStatus.Completed, ImportProgressStatus.Cancelled])
       .returning('id')
       .executeTakeFirst();
     return Boolean(result);
@@ -557,11 +537,11 @@ export class TakeoutRepository {
     error?: string,
     owner?: ItemOwner,
   ): Promise<boolean> {
-    const failed = status === TakeoutImportItemTerminalStatus.Failed;
+    const failed = status === TakeoutImportItemStatus.Failed;
     const moved = await this.moveItem(
       importId,
       itemKey,
-      toItemStatus(status),
+      status,
       failed ? unfinishedItemStates : [...unfinishedItemStates, TakeoutImportItemStatus.Failed],
       { error: failed ? error?.slice(0, TAKEOUT_ITEM_ERROR_LENGTH) : undefined, owner },
     );
@@ -624,9 +604,9 @@ export class TakeoutRepository {
             + ${sql.lit(Number(to === TakeoutImportItemStatus.Duplicate))}
             - (moved.was = ${TakeoutImportItemStatus.Duplicate})::int,
           status = CASE
-            WHEN parent.status = ${ImportProgressStatusEnum.Processing}
+            WHEN parent.status = ${ImportProgressStatus.Processing}
               AND parent.processed + ${processed} >= COALESCE(parent.total, 0)
-              THEN ${ImportProgressStatusEnum.Completed}
+              THEN ${ImportProgressStatus.Completed}
             ELSE parent.status
           END
         FROM moved
@@ -635,25 +615,6 @@ export class TakeoutRepository {
       SELECT was, staged_images, ${existing} AS existing_upload FROM moved
     `.execute(this.db);
     return rows[0];
-  }
-
-  private async completeIfReady(trx: KondisTransaction, importId: string): Promise<void> {
-    await trx
-      .updateTable('takeout_import')
-      .set({
-        status: sql<ImportProgressStatus>`CASE
-          WHEN status = ${ImportProgressStatusEnum.Processing} AND processed >= COALESCE(total, 0)
-            THEN ${ImportProgressStatusEnum.Completed}
-          ELSE status
-        END`,
-      })
-      .where('id', '=', importId)
-      .where('status', 'not in', [
-        ImportProgressStatusEnum.Cancelled,
-        ImportProgressStatusEnum.Failed,
-        ImportProgressStatusEnum.Completed,
-      ])
-      .execute();
   }
 
   // An item counts as uploaded once it is no longer pending.
@@ -680,23 +641,15 @@ export class TakeoutRepository {
       .executeTakeFirst();
   }
 
-  private storedArchive(row: {
-    id: string;
-    archive_size: string | number | null;
-    archive_chunk_size: number | null;
-  }): StoredTakeoutArchive[] {
+  private storedArchive(
+    row: Pick<TakeoutImportRow, 'id' | 'archive_size' | 'archive_chunk_size'>,
+  ): StoredTakeoutArchive[] {
     return row.archive_size === null || row.archive_chunk_size === null
       ? []
       : [{ importId: row.id, size: Number(row.archive_size), chunkSize: row.archive_chunk_size }];
   }
 
-  private toArchive(progress: {
-    archive_name: string | null;
-    archive_size: string | number | null;
-    archive_received: string | number;
-    archive_chunk_size: number | null;
-    archive_stored: boolean;
-  }): TakeoutArchive | null {
+  private toArchive(progress: TakeoutImportRow): TakeoutArchive | null {
     if (progress.archive_name === null || progress.archive_size === null || progress.archive_chunk_size === null) {
       return null;
     }
@@ -709,25 +662,7 @@ export class TakeoutRepository {
     };
   }
 
-  private toProgress(progress: {
-    id: string;
-    user_id: string;
-    source: TakeoutSource;
-    status: ImportProgressStatus;
-    total: number | null;
-    uploaded: number;
-    processed: number;
-    failed: number;
-    duplicates: number;
-    error: string | null;
-    archive_name: string | null;
-    archive_size: string | number | null;
-    archive_received: string | number;
-    archive_chunk_size: number | null;
-    archive_stored: boolean;
-    created_at: Date | string;
-    updated_at: Date | string;
-  }): ImportProgress {
+  private toProgress(progress: TakeoutImportRow): ImportProgress {
     return {
       archive: this.toArchive(progress),
       createdAt: new Date(progress.created_at),

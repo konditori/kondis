@@ -18,7 +18,7 @@ describe('authentication API smoke tests', () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
     api = createNodeApiApp(testApp.app);
-    auth = testApp.get(AuthService);
+    auth = testApp.app.authService;
   });
 
   beforeEach(async () => {

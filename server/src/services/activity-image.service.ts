@@ -4,7 +4,7 @@ import { inTransaction } from 'src/contracts/transaction.repository';
 import { fromPromise, squashCause } from 'src/effect';
 
 import { UPLOAD_LIMITS } from 'src/config/upload-limits';
-import { IMAGE_MIME_TYPES, IMAGE_PROCESSING_VERSION } from 'src/constants';
+import { IMAGE_MIME_TYPES } from 'src/constants';
 import { ActivityImage, ActivityImageFile } from 'src/db/schema';
 import { JobName, JobStatus } from 'src/enum';
 import { BadRequestError, JobError, NotFoundError, PayloadTooLargeError, type AppError } from 'src/errors';
@@ -114,7 +114,6 @@ export class ActivityImageService extends BaseService {
                   caption: stage.caption ?? null,
                   sort_order: stage.sortOrder,
                   status: 'pending',
-                  processing_version: IMAGE_PROCESSING_VERSION,
                 },
                 trx,
               ));

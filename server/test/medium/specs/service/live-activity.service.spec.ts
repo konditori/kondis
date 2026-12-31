@@ -4,7 +4,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { type PromiseService } from 'src/effect';
 import { ActivityType } from 'src/enum';
-import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { LiveService } from 'src/services/live-activity.service';
 import type { KondisDatabase } from 'src/types';
 
@@ -21,14 +20,14 @@ describe(LiveService.name, () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    sut = testApp.get(LiveService) as PromiseService<LiveService>;
+    sut = testApp.app.liveActivityService;
     factory = createMediumFactory(db);
   });
 
   beforeEach(async () => {
     await resetMediumTestDatabase(db);
     vi.restoreAllMocks();
-    vi.spyOn(testApp.get(PostgresRealtimeRepository), 'emit').mockResolvedValue();
+    vi.spyOn(testApp.app.eventRepository, 'emit').mockResolvedValue();
   });
 
   afterAll(async () => {
@@ -148,7 +147,7 @@ describe(LiveService.name, () => {
     });
     const change = { elapsedSeconds: 3, distanceMeters: 3 };
 
-    const emit = vi.mocked(testApp.get(PostgresRealtimeRepository).emit);
+    const emit = vi.mocked(testApp.app.eventRepository.emit);
     emit.mockClear();
     await expect(sut.create(runner.id, session)).resolves.toMatchObject({ id, lastSequence: 2, route: [] });
     await expect(sut.updateState(id, runner.id, { status: 'paused', ...change })).resolves.toMatchObject({

@@ -39,6 +39,7 @@ import { syncDemoLiveWorkout } from 'src/demo/live-workout';
 import { PingResponseSchema } from 'src/dtos/ping.dto';
 import { runEffect, scopedResource, withResource } from 'src/effect';
 import { QueueName } from 'src/enum';
+import type { AppError } from 'src/errors';
 import { createMcpApp, isMcpPath } from 'src/mcp/app';
 import { apiResourceUrl } from 'src/mcp/context';
 import { isWebsocketEvent } from 'src/realtime/protocol';
@@ -47,7 +48,6 @@ import {
   REALTIME_DURABLE_OBJECT_NAME,
   realtimeNamespace,
 } from 'src/repositories/cloudflare/durable-object-realtime.repository';
-import { createWorkerFileReader } from 'src/repositories/cloudflare/r2-storage.repository';
 import { requestClientId } from 'src/utils/request-client-id';
 
 export { RealtimeDurableObject } from 'src/cloudflare/realtime-durable-object';
@@ -126,13 +126,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
   const social = scoped((current) => current.socialService);
   const strength = scoped((current) => current.strengthService);
   const users = scoped((current) => current.userRepository);
-  if (
-    composition.selfHosted &&
-    composition.storage &&
-    composition.workerActivityImageService &&
-    composition.workerUploadService &&
-    composition.workerUserService
-  ) {
+  if (composition.selfHosted && composition.storage) {
     registerAllRouteGroups(
       requestApp,
       {
@@ -142,7 +136,7 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
         auth,
         config,
         exports: composition.exportService && scoped((current) => current.exportService),
-        files: createWorkerFileReader(scoped((current) => current.storage)),
+        files: scoped((current) => current.storage),
         jobs,
         liveActivities,
         social,
@@ -169,16 +163,11 @@ const createRequestApp = (composition: WorkerInvocationComposition, apiResource:
     if (composition.cloudNodeProcessorEnabled && composition.queueBindingsConfigured) {
       registerJobCreateRoute(requestApp, jobs);
     }
-    if (
-      composition.storage &&
-      composition.workerActivityImageService &&
-      composition.workerUploadService &&
-      composition.workerUserService
-    ) {
+    if (composition.storage) {
       const storageRoutes = {
         activityImages: scoped((current) => current.workerActivityImageService),
         activityVideos: composition.activityVideoService && scoped((current) => current.activityVideoService),
-        files: createWorkerFileReader(scoped((current) => current.storage)),
+        files: scoped((current) => current.storage),
         uploads: workerUploadReader,
         uploadService: scoped((current) => current.workerUploadService),
         userService: scoped((current) => current.workerUserService),
@@ -339,8 +328,7 @@ export default {
           response.ok &&
           request.method === 'POST' &&
           (new URL(request.url).pathname.endsWith('/upload/activity') ||
-            new URL(request.url).pathname.endsWith('/activities') ||
-            new URL(request.url).pathname.endsWith('/manual-activities')) &&
+            new URL(request.url).pathname.endsWith('/activities')) &&
           composition.queueBindingsConfigured
         ) {
           _ctx.waitUntil(dispatchWorkerJobs(env));
@@ -362,53 +350,17 @@ export default {
       await handleQueueWake(env, queue, batch);
       return;
     }
-    if (!queue.deadLetter) {
-      await executeQueueBatch(env, queue.name, batch);
-      return;
-    }
-    await runEffect(
-      scopedResource(
-        () => createWorkerInvocationComposition(env),
-        (composition) =>
-          Effect.gen(function* () {
-            yield* handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue.name, true);
-            yield* composition.postgresJobService.drainUnpublishedJobs();
-          }),
-      ),
-    );
+    await executeQueueBatch(env, queue, batch);
   },
 
   async scheduled(event: ScheduledEvent, env: WorkerEnv): Promise<void> {
-    if (isEnabled(env.KONDIS_DEMO_MODE)) {
-      const activationFailure = await activateDemoLiveTracker(env);
-      if (activationFailure) {
-        console.error('Demo live tracker scheduled activation failed', { status: activationFailure.status });
-      }
-      if (workerDatabaseUrl(env)) {
-        await runEffect(
-          scopedResource(
-            () => createWorkerInvocationComposition(env),
-            (composition) =>
-              Effect.gen(function* () {
-                if (composition.queueBindingsConfigured) {
-                  yield* composition.postgresJobService.drainUnpublishedJobs();
-                }
-              }),
-          ),
-        );
-      }
-      return;
-    }
     if (!workerDatabaseUrl(env)) {
       throw new Error('PostgreSQL is required for scheduled jobs');
     }
     await runEffect(
       scopedResource(
         () => compose(env),
-        (composition) =>
-          Effect.gen(function* () {
-            yield* composition.postgresJobService.runScheduledCron(event.cron);
-          }),
+        (composition) => composition.postgresJobService.runScheduledCron(event.cron),
       ),
     );
   },
@@ -493,17 +445,29 @@ const withDemoCacheHeaders = (response: Response): Response => {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };
 
-const executeQueueBatch = async (env: WorkerEnv, queue: QueueName, batch: WorkerQueueBatch): Promise<void> => {
-  if (!env.QUEUE_EXECUTOR) {
-    await runEffect(
-      scopedResource(
-        () => createWorkerInvocationComposition(env),
-        (composition) =>
-          Effect.gen(function* () {
-            yield* handleQueueBatch(composition.postgresJobService, toDeliveryBatch(batch), queue);
-            yield* composition.postgresJobService.drainUnpublishedJobs();
-          }),
-      ),
+const withJobService = <T>(
+  env: WorkerEnv,
+  work: (jobs: WorkerInvocationComposition['postgresJobService']) => Effect.Effect<T, AppError>,
+): Promise<T> =>
+  runEffect(
+    scopedResource(
+      () => createWorkerInvocationComposition(env),
+      (composition) => work(composition.postgresJobService),
+    ),
+  );
+
+const executeQueueBatch = async (
+  env: WorkerEnv,
+  queue: { deadLetter: boolean; name: QueueName },
+  batch: WorkerQueueBatch,
+): Promise<void> => {
+  // The executor is not told whether a batch comes from a dead-letter queue, so those batches run here.
+  if (!env.QUEUE_EXECUTOR || queue.deadLetter) {
+    await withJobService(env, (jobs) =>
+      Effect.gen(function* () {
+        yield* handleQueueBatch(jobs, toDeliveryBatch(batch), queue.name, queue.deadLetter);
+        yield* jobs.drainUnpublishedJobs();
+      }),
     );
     return;
   }
@@ -513,7 +477,7 @@ const executeQueueBatch = async (env: WorkerEnv, queue: QueueName, batch: Worker
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(
         queueExecutorRequest(
-          queue,
+          queue.name,
           batch.messages.map((message) => message.body),
         ),
       ),
@@ -583,17 +547,8 @@ const handleRealtimeUpgrade = async (
   }
 };
 
-const dispatchWorkerJobs = async (env: WorkerEnv): Promise<void> => {
-  await runEffect(
-    scopedResource(
-      () => createWorkerInvocationComposition(env),
-      (composition) =>
-        Effect.gen(function* () {
-          yield* composition.postgresJobService.drainUnpublishedJobs();
-        }),
-    ),
-  );
-};
+const dispatchWorkerJobs = (env: WorkerEnv): Promise<unknown> =>
+  withJobService(env, (jobs) => jobs.drainUnpublishedJobs());
 
 export const parseQueueBindingName = (bindingName: string): { deadLetter: boolean; name: QueueName } | undefined => {
   for (const name of Object.values(QueueName)) {

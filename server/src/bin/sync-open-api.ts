@@ -1,5 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 import { createOpenApiDocument } from 'src/api/app';
 import { createNodeApiApp } from 'src/api/node';
@@ -544,24 +544,13 @@ async function run(): Promise<void> {
   process.env.KONDIS_DB_PASSWORD ??= 'openapi';
   process.env.KONDIS_DB_DATABASE_NAME ??= 'openapi';
 
-  const canonicalPath = resolve(process.cwd(), '..', 'open-api', 'kondis-openapi-specs.json');
-  const outputPath = process.env.KONDIS_OPENAPI_OUTPUT ?? canonicalPath;
+  const outputPath = resolve(process.cwd(), '..', 'open-api', 'kondis-openapi-specs.json');
   const application = createApplicationComposition({ role: 'api', logLevels: [] });
   try {
     const document = normalizeApiDocument(createOpenApiDocument(createNodeApiApp(application)));
     const orderedDocument = orderDocument(document);
     const serialized = `${JSON.stringify(orderedDocument, null, 2)}\n`;
 
-    if (process.argv.includes('--check')) {
-      const current = await readFile(outputPath, 'utf8');
-      if (current !== serialized) {
-        throw new Error('OpenAPI schema is not up to date');
-      }
-      console.log(`OpenAPI schema is up to date: ${outputPath}`);
-      return;
-    }
-
-    await mkdir(dirname(outputPath), { recursive: true });
     await writeFile(outputPath, serialized, 'utf8');
     console.log(`OpenAPI schema written to ${outputPath}`);
   } finally {

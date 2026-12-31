@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { TakeoutActivityMetadataDto } from 'src/dtos/upload.dto';
 import { squashCause, type EffectRepository } from 'src/effect';
-import { TakeoutImportItemTerminalStatus, type TakeoutImportItemKind } from 'src/enum';
+import { TakeoutImportItemStatus, type TakeoutImportItemKind } from 'src/enum';
 import { InfrastructureError } from 'src/errors';
 import type { BegunTakeoutItem, TakeoutRepository } from 'src/repositories/takeout.repository';
 import type { BufferedUploadedFileData } from 'src/types/uploads';
@@ -46,7 +46,7 @@ export function submitTakeoutItem<E>(
         Effect.zipRight(repository.markQueued(importId, itemKey)),
         Effect.catchAllCause((cause) =>
           repository
-            .completeItem(importId, itemKey, TakeoutImportItemTerminalStatus.Failed, asErrorMessage(squashCause(cause)))
+            .completeItem(importId, itemKey, TakeoutImportItemStatus.Failed, asErrorMessage(squashCause(cause)))
             .pipe(Effect.zipRight(Effect.failCause(cause))),
         ),
       );

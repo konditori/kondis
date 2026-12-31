@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ACTIVITY_TYPE_IDS, ACTIVITY_TYPES } from 'src/constants';
+import { ACTIVITY_TYPES } from 'src/constants';
 import { ActivityType, AverageMetric, BestEffortGroup, StreamType } from 'src/enum';
 import { firstCoordinate, getActivityTypeSettings, toActivityType } from 'src/utils/activity';
 
@@ -37,7 +37,7 @@ describe('toActivityType', () => {
   });
 
   it('accepts every canonical activity type without an alias', () => {
-    for (const type of ACTIVITY_TYPE_IDS) {
+    for (const type of Object.values(ActivityType)) {
       expect(toActivityType(type)).toBe(type);
     }
   });
@@ -63,7 +63,7 @@ describe('toActivityType', () => {
     const running = new Set(['run', 'trail_run', 'virtual_run']);
     const cycling = new Set(['ride', 'gravel_ride', 'mountain_bike_ride', 'virtual_ride']);
 
-    for (const type of ACTIVITY_TYPE_IDS) {
+    for (const type of Object.values(ActivityType)) {
       const expected = running.has(type)
         ? BestEffortGroup.Run
         : cycling.has(type)

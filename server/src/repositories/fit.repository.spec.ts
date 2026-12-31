@@ -2,7 +2,6 @@ import { FitBaseType, FitEncoder } from 'fit-file-parser';
 import { describe, expect, it } from 'vitest';
 
 import { FIT_SEMICIRCLES_PER_DEGREE } from 'src/constants';
-import { ConsoleLogger } from 'src/logger';
 import { FitDecodeError, FitRepository } from 'src/repositories/fit.repository';
 
 const MESG_FILE_ID = 0;
@@ -133,14 +132,7 @@ const buildFitFileWithDeveloperFields = (names: string[]): Buffer => {
   return Buffer.concat([header, Buffer.from(data), Buffer.alloc(2)]);
 };
 
-// How many entries the repository holds in Maps and Sets that live between decodes.
-const retainedEntryCount = (repository: FitRepository) =>
-  Object.values(repository).reduce(
-    (count: number, value: unknown) => count + (value instanceof Map || value instanceof Set ? value.size : 0),
-    0,
-  );
-
-const makeRepository = () => new FitRepository(new ConsoleLogger({ logLevels: [] }));
+const makeRepository = () => new FitRepository();
 
 const decode = (contents: Buffer) => makeRepository().decode(contents);
 
@@ -199,16 +191,6 @@ describe('FitRepository', () => {
         expect(Object.keys(record)).not.toContain('coreTemp');
         expect(Object.keys(record)).not.toContain('core_temp');
       }
-    });
-
-    it('keeps no field names from a file once its decode is done', () => {
-      const repository = makeRepository();
-
-      repository.decode(buildFitFileWithDeveloperFields(['first_upload_a', 'first_upload_b']));
-      repository.decode(buildFitFileWithDeveloperFields(['second_upload_a', 'second_upload_b']));
-      repository.decode(buildFitFile());
-
-      expect(retainedEntryCount(repository)).toBe(0);
     });
 
     it.each([

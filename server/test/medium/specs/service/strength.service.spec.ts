@@ -13,12 +13,9 @@ import {
   StreamType,
   TakeoutSource,
 } from 'src/enum';
-import { FileSystemStorageRepository } from 'src/repositories/node/filesystem-storage.repository';
-import { PgBossJobRepository } from 'src/repositories/node/pgboss-job.repository';
 import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { StrengthRepository } from 'src/repositories/strength.repository';
 import { ActivityService } from 'src/services/activity.service';
-import { ExportService } from 'src/services/export.service';
 import { LiveService } from 'src/services/live-activity.service';
 import { StrengthService } from 'src/services/strength.service';
 import { addToBests, emptyBests, type E1rmFormula } from 'src/strength/calc';
@@ -134,10 +131,10 @@ describe(StrengthService.name, () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    sut = testApp.get(StrengthService) as PromiseService<StrengthService>;
-    live = testApp.get(LiveService) as PromiseService<LiveService>;
-    activities = testApp.get(ActivityService) as PromiseService<ActivityService>;
-    eventRepository = testApp.get(PostgresRealtimeRepository);
+    sut = testApp.app.strengthService;
+    live = testApp.app.liveActivityService;
+    activities = testApp.app.activityService;
+    eventRepository = testApp.app.eventRepository;
     factory = createMediumFactory(db);
     squat = await exerciseId(db, 'barbell_back_squat');
     bench = await exerciseId(db, 'barbell_bench_press');
@@ -218,7 +215,7 @@ describe(StrengthService.name, () => {
   };
 
   const spyOnQueries = () => {
-    const strength = testApp.get(StrengthRepository);
+    const strength = testApp.app.strengthRepository;
     return {
       records: vi.spyOn(strength, 'listBestRecords'),
       exercises: vi.spyOn(strength, 'getExercises'),
@@ -251,7 +248,8 @@ describe(StrengthService.name, () => {
     const ids = [squat, bench];
     const workouts = await db.selectFrom('strength_workout').select('id').where('user_id', '=', userId).execute();
     for (const leftOut of [undefined, ...(only ? [only] : workouts.map(({ id }) => id))]) {
-      const all = await repository.listHistorySets(userId, ids, leftOut);
+      const sets = await repository.listHistorySets(userId, ids);
+      const all = sets.filter(({ workout_id }) => workout_id !== leftOut);
       for (const formula of ['epley', 'brzycki'] as const) {
         const deciding = await repository.listBestSets(userId, ids, formula, leftOut);
         for (const id of ids) {
@@ -576,7 +574,7 @@ describe(StrengthService.name, () => {
   });
 
   it('leaves out only the workouts of a takeout that the database refuses, and a repeated start', async () => {
-    const storage = testApp.get(FileSystemStorageRepository);
+    const storage = testApp.app.storageRepository;
     const user = await factory.newUser();
     // 30 workouts take two batches. The first batch holds one the database refuses (a bodyweight must be
     // positive) and one that starts when another does.
@@ -613,7 +611,7 @@ describe(StrengthService.name, () => {
   });
 
   it('tries a takeout again when the database or its file could not be reached', async () => {
-    const storage = testApp.get(FileSystemStorageRepository);
+    const storage = testApp.app.storageRepository;
     const user = await factory.newUser();
     const storagePath = storage.buildTemporaryPath('.json');
     const workouts = [takeoutWorkout(0), takeoutWorkout(1)].map((value) => JSON.stringify(value)).join('\n');
@@ -639,7 +637,7 @@ describe(StrengthService.name, () => {
   });
 
   it('finds the records of an import that stopped after its workouts landed when it is tried again', async () => {
-    const storage = testApp.get(FileSystemStorageRepository);
+    const storage = testApp.app.storageRepository;
     const workouts = [takeoutWorkout(0), takeoutWorkout(1)];
     const storagePath = storage.buildTemporaryPath('.json');
     await storage.write(
@@ -681,7 +679,7 @@ describe(StrengthService.name, () => {
   });
 
   it('imports a workout with a warm-up and an exercise added between others', async () => {
-    const storage = testApp.get(FileSystemStorageRepository);
+    const storage = testApp.app.storageRepository;
     const user = await factory.newUser();
     const [exercise] = takeoutWorkout(0).exercises;
     const workout = takeoutWorkout(0, {
@@ -729,8 +727,8 @@ describe(StrengthService.name, () => {
   });
 
   it('imports the strength training of a Kondis takeout into another account, once', async () => {
-    const exports = testApp.get(ExportService);
-    const storage = testApp.get(FileSystemStorageRepository);
+    const exports = testApp.app.exportService;
+    const storage = testApp.app.storageRepository;
     const lifter = await factory.newUser();
     const custom = await sut.createExercise(lifter.id, {
       name: 'Garage press',
@@ -1231,7 +1229,7 @@ describe(StrengthService.name, () => {
 
   it('searches the records of only the lifts an edit changes, unless the records were not current', async () => {
     // The records are not searched again by a job.
-    vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockResolvedValue();
+    vi.spyOn(testApp.app.jobRepository, 'queue').mockResolvedValue();
     const user = await factory.newUser();
     const row = await exerciseId(db, 'barbell_row');
     await train(user.id, 0, [
@@ -1282,7 +1280,7 @@ describe(StrengthService.name, () => {
     { timeout: 120_000 },
     async (start) => {
       // The records are searched again when the test says so.
-      vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockResolvedValue();
+      vi.spyOn(testApp.app.jobRepository, 'queue').mockResolvedValue();
       const user = await factory.newUser();
       const lifts = [squat, bench, await exerciseId(db, 'barbell_row'), await exerciseId(db, 'barbell_deadlift')];
       let seed = start;
@@ -1375,7 +1373,7 @@ describe(StrengthService.name, () => {
   it('finds the records again when the estimated max formula changes', async () => {
     const user = await factory.newUser();
     await lift(user.id, 0, [[100, 5]]);
-    const queue = vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockResolvedValue();
+    const queue = vi.spyOn(testApp.app.jobRepository, 'queue').mockResolvedValue();
 
     await sut.updatePreferences(user.id, { e1rmFormula: 'epley', defaultRestSeconds: 90 });
     expect(queue).not.toHaveBeenCalled();
@@ -1393,7 +1391,7 @@ describe(StrengthService.name, () => {
   it('keeps the old formula when the records cannot be queued for a new search', async () => {
     const user = await factory.newUser();
     await sut.updatePreferences(user.id, { e1rmFormula: 'epley' });
-    vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockRejectedValueOnce(new Error('connection lost'));
+    vi.spyOn(testApp.app.jobRepository, 'queue').mockRejectedValueOnce(new Error('connection lost'));
 
     await expect(sut.updatePreferences(user.id, { e1rmFormula: 'brzycki' })).rejects.toThrow();
 
@@ -1768,7 +1766,7 @@ describe(StrengthService.name, () => {
   describe('bests read from the records', () => {
     // The records are searched again when a test says so, not whenever the job gets its turn.
     beforeEach(() => {
-      vi.spyOn(testApp.get(PgBossJobRepository), 'queue').mockResolvedValue();
+      vi.spyOn(testApp.app.jobRepository, 'queue').mockResolvedValue();
     });
 
     it.each([3, 17])(
@@ -1782,7 +1780,7 @@ describe(StrengthService.name, () => {
         const next = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
         const pick = <T>(values: readonly T[]) => values[next(values.length)]!;
         const weights = [null, 0, 0.1, 0.11, 60, 60.0004, 62.5, 80, 98, 100, 100.2, 102.0583, 102.0584, 118, 135];
-        const queue = vi.mocked(testApp.get(PgBossJobRepository).queue);
+        const queue = vi.mocked(testApp.app.jobRepository.queue);
         let clock = 5000;
 
         const randomSet = (blockId: string, position: number) => ({
@@ -1951,7 +1949,7 @@ describe(StrengthService.name, () => {
       const user = await factory.newUser();
       const { id } = await lift(user.id, 0, [[100, 5]]);
       expect(await recordState(db, user.id)).toBe('epley');
-      const queue = vi.mocked(testApp.get(PgBossJobRepository).queue);
+      const queue = vi.mocked(testApp.app.jobRepository.queue);
       queue.mockClear();
 
       const heavy = await asPreviousServer(user.id, () => lift(user.id, 60, [[150, 5]]));
@@ -2057,7 +2055,7 @@ describe(StrengthService.name, () => {
       expect(await recordState(db, user.id)).toBeUndefined();
       await expectBestsOfEverySet(user.id);
 
-      const queue = vi.mocked(testApp.get(PgBossJobRepository).queue);
+      const queue = vi.mocked(testApp.app.jobRepository.queue);
       queue.mockClear();
       const { id } = await lift(user.id, 60, [[140, 5]]);
 

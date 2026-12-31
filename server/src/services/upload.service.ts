@@ -18,7 +18,7 @@ import {
   JobName,
   JobStatus,
   TakeoutImportItemKind,
-  TakeoutImportItemTerminalStatus,
+  TakeoutImportItemStatus,
   type TakeoutSource,
 } from 'src/enum';
 import { BadRequestError, JobError, PayloadTooLargeError, type AppError } from 'src/errors';
@@ -585,11 +585,7 @@ export class UploadService extends BaseService {
         }),
       );
       if (!registration.created && takeoutImportId && takeoutItemKey) {
-        yield* this.takeoutRepository.completeItem(
-          takeoutImportId,
-          takeoutItemKey,
-          TakeoutImportItemTerminalStatus.Duplicate,
-        );
+        yield* this.takeoutRepository.completeItem(takeoutImportId, takeoutItemKey, TakeoutImportItemStatus.Duplicate);
       }
       if (stagedPath) {
         yield* this.storageRepository.delete(stagedPath);
@@ -658,11 +654,7 @@ export class UploadService extends BaseService {
         });
       }
       if (takeoutImportId && takeoutItemKey) {
-        yield* this.takeoutRepository.completeItem(
-          takeoutImportId,
-          takeoutItemKey,
-          TakeoutImportItemTerminalStatus.Duplicate,
-        );
+        yield* this.takeoutRepository.completeItem(takeoutImportId, takeoutItemKey, TakeoutImportItemStatus.Duplicate);
       }
       if (stagedPath) {
         yield* this.storageRepository.delete(stagedPath);

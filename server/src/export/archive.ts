@@ -71,12 +71,11 @@ export class ExportPartWriter {
     }
     this.paths.add(entry.path);
     const name = `${this.root}/${entry.path}`;
-    const lastModDate = entry.modified ?? this.now;
     if (data instanceof ReadableStream) {
       const hash = sha256Stream();
       await this.zip.add(name, data.pipeThrough(exactLength(entry.size)).pipeThrough(hash.stream), {
         level: entry.compress ? STREAM_DEFLATE_LEVEL : STORE_LEVEL,
-        lastModDate,
+        lastModDate: this.now,
       });
       this.records.push({ path: entry.path, size: entry.size, sha256: hash.digest(), part: this.index });
       return true;
@@ -84,14 +83,14 @@ export class ExportPartWriter {
     const digest = createHash('sha256').update(data).digest('hex');
     if (entry.compress) {
       await this.zip.add(name, new Uint8ArrayReader(await deflateRaw(data)), {
-        lastModDate,
+        lastModDate: this.now,
         passThrough: true,
         compressionMethod: DEFLATE_METHOD,
         uncompressedSize: data.length,
         crc32: crc32(data),
       });
     } else {
-      await this.zip.add(name, new Uint8ArrayReader(data), { level: STORE_LEVEL, lastModDate });
+      await this.zip.add(name, new Uint8ArrayReader(data), { level: STORE_LEVEL, lastModDate: this.now });
     }
     this.records.push({ path: entry.path, size: data.length, sha256: digest, part: this.index });
     return true;
@@ -163,11 +162,6 @@ export class ExportPartSequence {
     private readonly deadline: number = Infinity,
   ) {
     this.nextIndex = firstIndex;
-  }
-
-  // Whether the pass has stopped taking groups because the part is full or the deadline has passed.
-  get full(): boolean {
-    return this.ended;
   }
 
   /**

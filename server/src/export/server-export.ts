@@ -1,4 +1,4 @@
-import type { StorageListPage } from 'src/contracts/storage.repository';
+import type { StorageRepository } from 'src/contracts/storage.repository';
 import type { ExportPartSequence } from 'src/export/archive';
 import { jsonEntry, textEntry } from 'src/export/format';
 import { serverExportReadme } from 'src/export/readme';
@@ -16,10 +16,6 @@ const FILE_PAGE = 1000;
 
 type Repository = Pick<ExportRepository, 'inSnapshot' | 'listTables' | 'getLastMigration' | 'readTable'>;
 
-export type ExportFileLister = {
-  list: (prefix: string, cursor?: string, limit?: number) => Promise<StorageListPage>;
-};
-
 export type DatabaseManifest = {
   last_migration: string | null;
   tables: { name: string; rows: number; files: string[]; columns: ExportTable['columns'] }[];
@@ -36,7 +32,7 @@ fill one part per pass.
 export class ServerExportWriter {
   constructor(
     private readonly repository: Repository,
-    private readonly files: ExportFileSource & ExportFileLister,
+    private readonly files: ExportFileSource & Pick<StorageRepository, 'list'>,
     private readonly progress: ExportProgress,
   ) {}
 

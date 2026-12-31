@@ -19,11 +19,10 @@ const operationTasks = {
   'demo-reset': [
     ['//server:demo-database', 'reset'],
     ['//server:demo-seed'],
-    ['//server:demo-database', 'grant'],
     ['//server:demo-database', 'mark-seeded'],
   ],
   'demo-create': [['//server:demo-database', 'reset']],
-  'demo-seed': [['//server:demo-seed'], ['//server:demo-database', 'grant'], ['//server:demo-database', 'mark-seeded']],
+  'demo-seed': [['//server:demo-seed'], ['//server:demo-database', 'mark-seeded']],
   'demo-drop': [['//server:demo-database', 'drop']],
 } as const;
 

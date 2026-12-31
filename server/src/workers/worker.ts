@@ -19,9 +19,4 @@ if (!isMainThread) {
       })
       .finally(() => port.close());
   });
-
-  void runtime.catch((error: unknown) => {
-    console.error(error);
-    throw error;
-  });
 }

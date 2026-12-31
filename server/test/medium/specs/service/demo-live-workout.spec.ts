@@ -8,13 +8,12 @@ import type { PromiseService } from 'src/effect';
 import { ActivityType } from 'src/enum';
 import { ActivityRepository } from 'src/repositories/activity.repository';
 import { MediaRepository } from 'src/repositories/media.repository';
-import { PostgresRealtimeRepository } from 'src/repositories/node/postgres-realtime.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
 import { UploadRepository } from 'src/repositories/upload.repository';
 import { UserRepository } from 'src/repositories/user.repository';
-import { LiveService } from 'src/services/live-activity.service';
-import { StrengthService } from 'src/services/strength.service';
+import type { LiveService } from 'src/services/live-activity.service';
+import type { StrengthService } from 'src/services/strength.service';
 import type { KondisDatabase } from 'src/types';
 
 import { createTestApp, type TestApp } from 'test/medium/test-app';
@@ -40,8 +39,7 @@ describe('demo strength workouts', () => {
   beforeAll(async () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
-    strengthService = testApp.get(StrengthService) as PromiseService<StrengthService>;
-    liveActivityService = testApp.get(LiveService) as PromiseService<LiveService>;
+    ({ strengthService, liveActivityService } = testApp.app);
     await removeDemo();
     await provisionDemoData({
       database: db,
@@ -60,7 +58,7 @@ describe('demo strength workouts', () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
-    vi.spyOn(testApp.get(PostgresRealtimeRepository), 'emit').mockResolvedValue();
+    vi.spyOn(testApp.app.eventRepository, 'emit').mockResolvedValue();
     await db.deleteFrom('strength_workout').where('status', '=', 'active').execute();
     await db.deleteFrom('live_activity').execute();
   });
@@ -122,7 +120,7 @@ describe('demo strength workouts', () => {
   });
 
   it('announces a set once, however many ticks follow it', async () => {
-    const emit = vi.spyOn(testApp.get(PostgresRealtimeRepository), 'emit').mockResolvedValue();
+    const emit = vi.spyOn(testApp.app.eventRepository, 'emit').mockResolvedValue();
     await sync(startedAt + 60_000);
     emit.mockClear();
     await sync(startedAt + 70_000);

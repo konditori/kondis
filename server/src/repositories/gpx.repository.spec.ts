@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import { toGpx } from 'src/export/format';
-import { ConsoleLogger } from 'src/logger';
 import { GpxDecodeError, GpxRepository } from 'src/repositories/gpx.repository';
 
-const makeRepository = () => new GpxRepository(new ConsoleLogger({ logLevels: [] }));
+const makeRepository = () => new GpxRepository();
 
 const decode = (xml: string) => makeRepository().decode(Buffer.from(xml, 'utf8'));
 

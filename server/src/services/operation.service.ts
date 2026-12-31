@@ -253,7 +253,7 @@ export class OperationService {
 
   scopeFor(principal: Principal, id: string): Effect.Effect<Scope | undefined, AppError> {
     return Effect.gen(this, function* () {
-      const operation = yield* this.operations.findKind(id, principal.userId);
+      const operation = yield* this.operations.find(id, principal.userId);
       if (!operation) {
         return;
       }

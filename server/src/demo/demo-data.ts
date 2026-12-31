@@ -14,13 +14,6 @@ import {
 import { ActivityType, UserRole } from 'src/enum';
 import type { ActivityTag } from 'src/types';
 
-export const JOHN_EMAIL = 'john@kondis.org';
-export const SOFIA_EMAIL = 'sofia@kondis.org';
-export const MARCUS_EMAIL = 'marcus@kondis.org';
-export const EMMA_EMAIL = 'emma@kondis.org';
-export const LUCAS_EMAIL = 'lucas@kondis.org';
-export const MAYA_EMAIL = 'maya@kondis.org';
-export const OSCAR_EMAIL = 'oscar@kondis.org';
 export const DEMO_PASSWORD_HASH = '$2b$12$q5KRFbq3UirFSlEhM7Xa.uoi96PRJvpMz4b6UPvN4clsmqB0VxfGW';
 export const DEMO_IMAGE_MIME_TYPE = 'image/jpeg';
 export const DEMO_SESSION_TOKEN_HASH = '9b95c4cbc655cd99db0b02ec50991d59c06c6c3c19aaaea7618ddef8e9b5e73a';
@@ -39,7 +32,6 @@ export const DEMO_UPLOAD_IDS: Readonly<Record<string, string>> = {
   djurgarden: '9a1eb0fc-0492-437b-8704-afca07d3c72b',
   'monk-lake-5k': 'ed157218-2100-4e7a-85f7-f2f72f6cace0',
   'island-ride': '24d7400c-707e-44d9-8c73-02450de38c52',
-  'gravel-after-work': '0eee9448-fb31-4567-be84-0173d5be9569',
   'long-sunday-run': '7c5af3ae-bbfc-430b-aecd-ed5439f6a3fc',
   'park-walk': 'c83a95d0-e798-4f2e-9e95-3681d4ea4bba',
   'golden-gate-intervals': '2b9fa2b5-d3d2-41a6-ab27-3e6ed1c511fb',
@@ -50,25 +42,8 @@ export const DEMO_UPLOAD_IDS: Readonly<Record<string, string>> = {
   'canal-recovery-spin': 'ee92853f-28f7-4bac-9e0b-907c781ef192',
 };
 
-export const DEMO_ACTIVITY_IDS: Readonly<Record<string, string>> = {
-  djurgarden: '3477bfb0-163e-4a9c-a68e-802e77297a0d',
-  'monk-lake-5k': 'f1b1ad97-8224-4379-b0f3-31bfc0f4d874',
-  'island-ride': '8a5b3577-e0ea-430d-b9c4-c7c6fb32b477',
-  'gravel-after-work': '7e0092cf-15ba-43c5-abf2-96e811977be3',
-  'long-sunday-run': '24bbf3fd-09e7-4828-8d6d-e898b3dd034b',
-  'park-walk': '05581265-5bce-40a6-a07b-54e9bd459126',
-  'golden-gate-intervals': 'd1797595-ac0e-4631-9936-772470ad5252',
-  'central-park-progression': '3f2f5d81-3de0-4f57-a3cd-0c5dfa09548d',
-  'seawall-sunrise-ride': '6cf28b8e-5549-4472-b74d-481423f76263',
-  'wildwood-climb': '4b125ced-1945-4abd-97c8-c813f3c6297f',
-  'thames-evening-ride': '8dfe7463-445e-49b4-ad6e-7843bdab618d',
-  'canal-recovery-spin': 'fab6ae33-4311-4497-b9f0-a0ae9e1ba045',
-};
-
 export const DEMO_ACTIVITY_IMAGE_IDS: Readonly<Record<string, readonly string[]>> = {
   'island-ride': ['e69ea55a-f17b-4651-8484-b9d89829bf99'],
-  'gravel-after-work': ['f6ee81cb-1041-4ffd-9283-293fd5ead3d6'],
-  'long-sunday-run': ['0f1f542a-b2a6-4d73-b529-2ece22828139'],
   'park-walk': ['54d95f1d-3653-4bb5-8ae3-192f1661c4b3'],
   'golden-gate-intervals': ['e3baa887-bdd2-4131-a072-47abf5d71237', '0bf70afc-d2cc-4030-8d87-8f13e3cf1e86'],
   'central-park-progression': ['1d1ef8fb-fc75-4364-b6cb-55ee7ac9793d'],
@@ -81,7 +56,7 @@ export const DEMO_ACTIVITY_IMAGE_IDS: Readonly<Record<string, readonly string[]>
 export const DEMO_USERS = [
   {
     id: JOHN_USER_ID,
-    email: JOHN_EMAIL,
+    email: 'john@kondis.org',
     role: UserRole.Admin,
     first_name: 'John',
     last_name: 'Doe',
@@ -92,7 +67,7 @@ export const DEMO_USERS = [
   },
   {
     id: SOFIA_USER_ID,
-    email: SOFIA_EMAIL,
+    email: 'sofia@kondis.org',
     role: UserRole.User,
     first_name: 'Sofia',
     last_name: 'Berg',
@@ -103,7 +78,7 @@ export const DEMO_USERS = [
   },
   {
     id: MARCUS_USER_ID,
-    email: MARCUS_EMAIL,
+    email: 'marcus@kondis.org',
     role: UserRole.User,
     first_name: 'Marcus',
     last_name: 'Lee',
@@ -114,7 +89,7 @@ export const DEMO_USERS = [
   },
   {
     id: EMMA_USER_ID,
-    email: EMMA_EMAIL,
+    email: 'emma@kondis.org',
     role: UserRole.User,
     first_name: 'Emma',
     last_name: 'Lind',
@@ -122,7 +97,7 @@ export const DEMO_USERS = [
   },
   {
     id: LUCAS_USER_ID,
-    email: LUCAS_EMAIL,
+    email: 'lucas@kondis.org',
     role: UserRole.User,
     first_name: 'Lucas',
     last_name: 'Nilsson',
@@ -130,7 +105,7 @@ export const DEMO_USERS = [
   },
   {
     id: MAYA_USER_ID,
-    email: MAYA_EMAIL,
+    email: 'maya@kondis.org',
     role: UserRole.User,
     first_name: 'Maya',
     last_name: 'Sund',
@@ -138,7 +113,7 @@ export const DEMO_USERS = [
   },
   {
     id: OSCAR_USER_ID,
-    email: OSCAR_EMAIL,
+    email: 'oscar@kondis.org',
     role: UserRole.User,
     first_name: 'Oscar',
     last_name: 'Bergman',
@@ -163,10 +138,7 @@ export type DemoActivity = {
   averageHeartRate: number;
   maximumHeartRate: number;
   averageCadence: number;
-  maximumCadence: number;
   averagePower: number;
-  maximumPower: number;
-  calories: number;
   route: readonly Point[];
 };
 
@@ -177,7 +149,7 @@ export type DemoCommentConfig = {
 
 export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
   {
-    id: DEMO_ACTIVITY_IDS.djurgarden,
+    id: '3477bfb0-163e-4a9c-a68e-802e77297a0d',
     slug: 'djurgarden',
     imageFiles: [],
     startedAt: new Date('2026-08-29T03:42:00.000Z'),
@@ -189,10 +161,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 151,
     maximumHeartRate: 178,
     averageCadence: 171,
-    maximumCadence: 186,
     averagePower: 0,
-    maximumPower: 0,
-    calories: 812,
     route: djurgarden,
     comments: [
       { userId: SOFIA_USER_ID, body: 'Both of the Djurgården, haha. Hope you enjoyed the ride!' },
@@ -202,7 +171,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     likes: [SOFIA_USER_ID, MARCUS_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['monk-lake-5k'],
+    id: 'f1b1ad97-8224-4379-b0f3-31bfc0f4d874',
     slug: 'monk-lake-5k',
     imageFiles: [],
     startedAt: new Date('2022-08-25T16:20:00.000Z'),
@@ -214,16 +183,13 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 158,
     maximumHeartRate: 184,
     averageCadence: 176,
-    maximumCadence: 191,
     averagePower: 0,
-    maximumPower: 0,
-    calories: 594,
     route: munksjon,
     comments: [{ userId: MARCUS_USER_ID, body: 'Meh, I like Rocksjön better.' }],
     likes: [JOHN_USER_ID, MARCUS_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['island-ride'],
+    id: '8a5b3577-e0ea-430d-b9c4-c7c6fb32b477',
     slug: 'island-ride',
     imageFiles: ['island-ride/1.jpg'],
     startedAt: new Date('2020-01-20T15:05:00.000Z'),
@@ -235,16 +201,13 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 143,
     maximumHeartRate: 171,
     averageCadence: 86,
-    maximumCadence: 104,
     averagePower: 188,
-    maximumPower: 426,
-    calories: 1124,
     route: lidingo,
     comments: [{ userId: JOHN_USER_ID, body: 'Cold hands, warm sunset. That is a pretty good trade.' }],
     likes: [JOHN_USER_ID, SOFIA_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['long-sunday-run'],
+    id: '24bbf3fd-09e7-4828-8d6d-e898b3dd034b',
     slug: 'long-sunday-run',
     imageFiles: [],
     startedAt: new Date('2025-03-16T07:15:00.000Z'),
@@ -256,10 +219,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 146,
     maximumHeartRate: 169,
     averageCadence: 168,
-    maximumCadence: 181,
     averagePower: 0,
-    maximumPower: 0,
-    calories: 1176,
     route: singapore,
     comments: [
       { userId: MARCUS_USER_ID, body: 'You must have had a great view of the ocean!' },
@@ -268,7 +228,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     likes: [JOHN_USER_ID, SOFIA_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['park-walk'],
+    id: '05581265-5bce-40a6-a07b-54e9bd459126',
     slug: 'park-walk',
     imageFiles: ['park-walk/1.jpg'],
     startedAt: new Date('2026-08-12T18:10:00.000Z'),
@@ -280,10 +240,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 104,
     maximumHeartRate: 128,
     averageCadence: 112,
-    maximumCadence: 126,
     averagePower: 0,
-    maximumPower: 0,
-    calories: 362,
     route: scania,
     comments: [
       { userId: JOHN_USER_ID, body: 'A very good choice after a long day. The park looks peaceful.' },
@@ -292,7 +249,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     likes: [JOHN_USER_ID, MARCUS_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['golden-gate-intervals'],
+    id: 'd1797595-ac0e-4631-9936-772470ad5252',
     slug: 'golden-gate-intervals',
     imageFiles: ['golden-gate-intervals/1.jpg', 'golden-gate-intervals/2.jpg'],
     startedAt: new Date('2026-08-10T15:35:00.000Z'),
@@ -304,10 +261,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 161,
     maximumHeartRate: 188,
     averageCadence: 179,
-    maximumCadence: 198,
     averagePower: 0,
-    maximumPower: 0,
-    calories: 742,
     route: sanfrancisco,
     comments: [
       { userId: SOFIA_USER_ID, body: 'Short and sharp is right. Those efforts add up quickly.' },
@@ -316,7 +270,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     likes: [SOFIA_USER_ID, MARCUS_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['central-park-progression'],
+    id: '3f2f5d81-3de0-4f57-a3cd-0c5dfa09548d',
     slug: 'central-park-progression',
     imageFiles: ['central-park-progression/1.jpg'],
     startedAt: new Date('2026-08-07T11:10:00.000Z'),
@@ -328,10 +282,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 154,
     maximumHeartRate: 181,
     averageCadence: 174,
-    maximumCadence: 190,
     averagePower: 0,
-    maximumPower: 0,
-    calories: 968,
     route: manhattan,
     comments: [
       {
@@ -343,7 +294,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     likes: [JOHN_USER_ID, SOFIA_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['seawall-sunrise-ride'],
+    id: '6cf28b8e-5549-4472-b74d-481423f76263',
     slug: 'seawall-sunrise-ride',
     imageFiles: ['seawall-sunrise-ride/1.jpg'],
     startedAt: new Date('2026-08-03T13:20:00.000Z'),
@@ -355,10 +306,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 132,
     maximumHeartRate: 158,
     averageCadence: 88,
-    maximumCadence: 106,
     averagePower: 176,
-    maximumPower: 388,
-    calories: 874,
     route: vancouver,
     comments: [
       { userId: JOHN_USER_ID, body: 'Good work. That is a lovely route for a morning ride.' },
@@ -370,7 +318,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     likes: [JOHN_USER_ID, MARCUS_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['wildwood-climb'],
+    id: '4b125ced-1945-4abd-97c8-c813f3c6297f',
     slug: 'wildwood-climb',
     imageFiles: ['wildwood-climb/1.jpg'],
     startedAt: new Date('2026-07-29T16:45:00.000Z'),
@@ -382,10 +330,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 148,
     maximumHeartRate: 179,
     averageCadence: 166,
-    maximumCadence: 184,
     averagePower: 0,
-    maximumPower: 0,
-    calories: 1198,
     route: portland,
     comments: [
       { userId: MAYA_USER_ID, body: 'The forest kindly provided free resistance training and a shoe subscription.' },
@@ -393,7 +338,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     likes: [SOFIA_USER_ID, MARCUS_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['thames-evening-ride'],
+    id: '8dfe7463-445e-49b4-ad6e-7843bdab618d',
     slug: 'thames-evening-ride',
     imageFiles: ['thames-evening-ride/1.jpg'],
     startedAt: new Date('2026-07-24T18:25:00.000Z'),
@@ -405,16 +350,13 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 136,
     maximumHeartRate: 164,
     averageCadence: 84,
-    maximumCadence: 101,
     averagePower: 164,
-    maximumPower: 354,
-    calories: 721,
     route: london,
     comments: [{ userId: OSCAR_USER_ID, body: 'London is dangerously close to making cycling look fun.' }],
     likes: [JOHN_USER_ID, SOFIA_USER_ID],
   },
   {
-    id: DEMO_ACTIVITY_IDS['canal-recovery-spin'],
+    id: 'fab6ae33-4311-4497-b9f0-a0ae9e1ba045',
     slug: 'canal-recovery-spin',
     imageFiles: ['canal-recovery-spin/1.jpg'],
     startedAt: new Date('2026-07-20T08:40:00.000Z'),
@@ -426,10 +368,7 @@ export const DEMO_ACTIVITIES: readonly DemoActivity[] = [
     averageHeartRate: 124,
     maximumHeartRate: 146,
     averageCadence: 91,
-    maximumCadence: 104,
     averagePower: 142,
-    maximumPower: 286,
-    calories: 548,
     route: amsterdam,
     comments: [{ userId: JOHN_USER_ID, body: 'Exactly the right amount of effort for a recovery day.' }],
     likes: [JOHN_USER_ID, MARCUS_USER_ID],

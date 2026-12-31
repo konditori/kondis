@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { StrengthProgressRepository, type ProgressSet } from 'src/repositories/strength-progress.repository';
-
-const exerciseProgress = (sets: ProgressSet[]) => new StrengthProgressRepository().exerciseProgress(sets);
+import { exerciseProgress, type ProgressSet } from 'src/strength/progress';
 
 const set = (weightKg: number, reps: number, day: number, overrides: Partial<ProgressSet> = {}): ProgressSet => ({
   weightKg,
@@ -16,7 +14,7 @@ const set = (weightKg: number, reps: number, day: number, overrides: Partial<Pro
   ...overrides,
 });
 
-describe(StrengthProgressRepository.name, () => {
+describe(exerciseProgress.name, () => {
   it('is empty without sets that count', () => {
     expect(exerciseProgress([set(100, 5, 1, { kind: 'warmup' }), set(100, 5, 2, { failed: true })])).toEqual({
       heaviest: null,

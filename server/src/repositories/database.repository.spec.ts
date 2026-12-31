@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 
 const mocks = vi.hoisted(() => ({
   createDatabase: vi.fn(),
@@ -50,7 +50,7 @@ describe(DatabaseRepository.name, () => {
   });
 
   it('runs the migrations again after a deadlock with another query', async () => {
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(ConsoleLogger.prototype, 'warn').mockImplementation(() => {});
     mocks.migrateToLatest
       .mockResolvedValueOnce({ error: Object.assign(new Error('deadlock detected'), { code: '40P01' }), results: [] })
       .mockResolvedValueOnce({ results: [] });
@@ -62,7 +62,7 @@ describe(DatabaseRepository.name, () => {
   });
 
   it('gives up when the migrations keep ending in a deadlock', async () => {
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const warn = vi.spyOn(ConsoleLogger.prototype, 'warn').mockImplementation(() => {});
     const error = Object.assign(new Error('deadlock detected'), { code: '40P01' });
     mocks.migrateToLatest.mockResolvedValue({ error, results: [] });
 

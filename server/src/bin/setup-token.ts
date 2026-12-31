@@ -1,5 +1,5 @@
 import { createDatabase } from 'src/db/database';
-import { Logger } from 'src/logger';
+import { ConsoleLogger } from 'src/logger';
 import { EnvConfigRepository } from 'src/repositories/env-config.repository';
 import { SessionRepository } from 'src/repositories/session.repository';
 import { setupTokenBanner } from 'src/utils/setup-token-banner';
@@ -8,7 +8,7 @@ import { setupTokenBanner } from 'src/utils/setup-token-banner';
 // workerd deployment runs this after its migrations to print the token where the operator finds it.
 // Run it again to replace a token whose log is gone.
 const main = async (): Promise<void> => {
-  const logger = new Logger('SetupToken');
+  const logger = new ConsoleLogger('SetupToken');
   const env = new EnvConfigRepository().getEnv();
   const db = createDatabase(env.database);
   try {

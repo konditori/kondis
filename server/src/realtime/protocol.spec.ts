@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { LiveActivityProgressEventStatus } from 'src/enum';
+import { LiveActivityStatus } from 'src/enum';
 import { isWebsocketEvent, serializeRealtimeEvent } from 'src/realtime/protocol';
 
 describe('realtime wire protocol', () => {
@@ -8,7 +8,7 @@ describe('realtime wire protocol', () => {
     expect(
       serializeRealtimeEvent('LiveActivityUpdated', 'user-id', {
         id: 'activity-id',
-        status: LiveActivityProgressEventStatus.Recording,
+        status: LiveActivityStatus.Recording,
         elapsedSeconds: 1,
         distanceMeters: 4.7,
         lastSequence: 1,

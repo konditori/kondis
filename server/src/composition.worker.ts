@@ -8,7 +8,6 @@ import type { DemoLiveIngestionBinding, DemoLiveTrackerNamespaceBinding } from '
 import { promiseService } from 'src/effect';
 import { createJobHandlerRegistry } from 'src/job-handler.registry';
 import { createWorkerJobHandlers } from 'src/job-handler.registry.worker';
-import { createJobHandlers } from 'src/jobs/job-handler';
 import { QueueWaker, type SendQueueWake } from 'src/jobs/queue-waker';
 import { ConsoleLogger } from 'src/logger';
 import { McpOAuthService } from 'src/mcp/oauth';
@@ -55,7 +54,6 @@ import { SessionRepository } from 'src/repositories/session.repository';
 import { SocialRepository } from 'src/repositories/social.repository';
 import { StravaConnectionRepository } from 'src/repositories/strava-connection.repository';
 import { StravaRepository } from 'src/repositories/strava.repository';
-import { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import { StrengthRepository } from 'src/repositories/strength.repository';
 import { TakeoutRepository } from 'src/repositories/takeout.repository';
 import { TcxRepository } from 'src/repositories/tcx.repository';
@@ -190,17 +188,9 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   );
   const cloudNodeProcessorEnabled =
     env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED === true || env.KONDIS_CLOUD_NODE_PROCESSOR_ENABLED === 'true';
-  const queueBindingsConfigured = Boolean(
-    env.ACTIVITY_PARSING_QUEUE &&
-    env.ACTIVITY_ENRICHMENT_QUEUE &&
-    env.ACTIVITY_RANKING_QUEUE &&
-    env.BACKGROUND_TASK_QUEUE &&
-    env.IMAGE_PROCESSING_QUEUE &&
-    env.STORAGE_QUEUE &&
-    env.VIDEO_PROCESSING_QUEUE,
-  );
+  const queueBindings = workerQueueBindings(env);
+  const queueBindingsConfigured = Object.values(queueBindings).every(Boolean);
   const rateLimitingRepository = new RateLimitingRepository(database);
-  const fitRepository = new FitRepository(new ConsoleLogger());
   const activityRepository = new ActivityRepository(database);
   const uploadRepository = new UploadRepository(database);
   const activityUploads = new ActivityUploadService(uploadRepository, jobRepository);
@@ -220,8 +210,8 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     cryptoRepository: workerCrypto,
     databaseRepository: transactions,
     eventRepository: workerEvents,
-    fitRepository,
-    gpxRepository: new GpxRepository(new ConsoleLogger()),
+    fitRepository: new FitRepository(),
+    gpxRepository: new GpxRepository(),
     jobRepository,
     liveActivityRepository: new LiveActivityRepository(database),
     logger: new ConsoleLogger(),
@@ -233,7 +223,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     socialRepository,
     storageRepository: storage ?? ({} as never),
     takeoutRepository: importProgressStore,
-    tcxRepository: new TcxRepository(new ConsoleLogger()),
+    tcxRepository: new TcxRepository(),
     uploadRepository,
     userRepository,
     videoProcessing: Boolean(videos),
@@ -257,7 +247,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   const uploads = storage ? new UploadService(serviceDeps, activityUploads) : undefined;
   const socialService = promiseService(new SocialService(serviceDeps));
   const liveActivityService = promiseService(new LiveService(serviceDeps));
-  const strength = new StrengthService(serviceDeps, new StrengthRepository(database), new StrengthProgressRepository());
+  const strength = new StrengthService(serviceDeps, new StrengthRepository(database));
   const strengthService = promiseService(strength);
   const stravaRepository = new StravaRepository(env.STRAVA && createWorkerStravaFetch(env.STRAVA));
   // Strava exports read the activity's original file, and data exports write their parts to storage.
@@ -272,20 +262,18 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
   const activityImages = storage && new ActivityImageService(serviceDeps, imageProcessor, activityVideos);
   const handlers =
     images && activityImages && uploads && strava && exports
-      ? createJobHandlers(
-          createJobHandlerRegistry({
-            activityService: activities,
-            activityImageService: activityImages,
-            activityVideoService: activityVideos,
-            authService: auth,
-            exportService: exports,
-            storageService: new StorageService(serviceDeps),
-            stravaService: strava,
-            strengthService: strength,
-            uploadService: uploads,
-            userService: new UserService(serviceDeps, images),
-          }),
-        )
+      ? createJobHandlerRegistry({
+          activityService: activities,
+          activityImageService: activityImages,
+          activityVideoService: activityVideos,
+          authService: auth,
+          exportService: exports,
+          storageService: new StorageService(serviceDeps),
+          stravaService: strava,
+          strengthService: strength,
+          uploadService: uploads,
+          userService: new UserService(serviceDeps, images),
+        })
       : createWorkerJobHandlers({
           authService: auth,
           activityService: activities,
@@ -295,7 +283,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
         });
   const jobs = new JobService(serviceDeps, handlers);
   const jobService = promiseService(jobs);
-  const publisher = new CloudflareQueueRepository(workerQueueBindings(env));
+  const publisher = new CloudflareQueueRepository(queueBindings);
   // The self-hosted server takes its jobs from the database, so a queue only has to be told that it has work.
   const wakes =
     selfHosted && queueBindingsConfigured
@@ -327,10 +315,7 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     mcpPreferenceService,
     activityService,
     activityUploadService: promiseService(activityUploads),
-    activityRepository,
     activityQueryService,
-    uploadRepository,
-    fitRepository,
     socialService,
     liveActivityService,
     strengthService,
@@ -343,16 +328,13 @@ export const createWorkerInvocationComposition = (env: WorkerBindings, options: 
     cloudNodeProcessorEnabled,
     queueBindingsConfigured,
     realtimeEnabled: Boolean(realtime),
-    realtime: workerEvents,
     storage,
     workerActivityImageService: activityImages && promiseService(activityImages),
     activityVideoService: videos ? promiseService(activityVideos) : undefined,
     workerUploadService: uploads && promiseService(uploads),
     workerUserService: storage && promiseService(new WorkerUserService(serviceDeps, imageProcessor)),
     exportService: exports && promiseService(exports),
-    mediaRepository,
     demoMediaBaseUrl: env.KONDIS_DEMO_MEDIA_BASE_URL,
-    jobAdmin: jobRepository,
     jobProducer: jobRepository,
   };
 };

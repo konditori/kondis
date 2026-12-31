@@ -7,105 +7,23 @@ const Module = require('node:module');
 process.env.NODE_PATH = [resolve(__dirname, '..'), process.env.NODE_PATH].filter(Boolean).join(delimiter);
 Module._initPaths();
 require('@swc-node/register');
+const { flattenDiagnosticMessageText, parseConfigFileTextToJson } = require('typescript');
 
-const {
-  CLOUD_JOB_CONSUMER,
-  CRON_JOBS,
-  JOB_CONCURRENCY,
-  JOB_RETRY_DELAY_SECONDS,
-  JOB_RETRY_LIMIT,
-  QUEUE_POLICY,
-} = require(resolve(__dirname, '../src/jobs/job-semantics.ts'));
+const { CLOUD_JOB_CONSUMER, CRON_JOBS, JOB_CONCURRENCY, JOB_RETRY_DELAY_SECONDS, JOB_RETRY_LIMIT } = require(
+  resolve(__dirname, '../src/jobs/job-semantics.ts'),
+);
 
 const queueBinding = (queue) => `${queue.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase()}_QUEUE`;
 
 const queueName = (prefix, queue) => `${prefix}-${queue.replaceAll(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
 
-const stripJsoncComments = (source) => {
-  let result = '';
-  let inString = false;
-  let escaped = false;
-
-  for (let index = 0; index < source.length; index += 1) {
-    const character = source[index];
-    const nextCharacter = source[index + 1];
-
-    if (inString) {
-      result += character;
-      if (escaped) {
-        escaped = false;
-      } else if (character === '\\') {
-        escaped = true;
-      } else if (character === '"') {
-        inString = false;
-      }
-      continue;
-    }
-
-    if (character === '"') {
-      inString = true;
-      result += character;
-    } else if (character === '/' && nextCharacter === '/') {
-      index += 1;
-      while (index + 1 < source.length && source[index + 1] !== '\n' && source[index + 1] !== '\r') {
-        index += 1;
-      }
-    } else if (character === '/' && nextCharacter === '*') {
-      index += 1;
-      while (index + 1 < source.length && !(source[index] === '*' && source[index + 1] === '/')) {
-        index += 1;
-      }
-      index += 1;
-    } else {
-      result += character;
-    }
+const parseJsonc = (source) => {
+  const { config, error } = parseConfigFileTextToJson('wrangler.jsonc', source);
+  if (error) {
+    throw new Error(flattenDiagnosticMessageText(error.messageText, '\n'));
   }
-
-  return result;
+  return config;
 };
-
-const removeJsoncTrailingCommas = (source) => {
-  let result = '';
-  let inString = false;
-  let escaped = false;
-
-  for (let index = 0; index < source.length; index += 1) {
-    const character = source[index];
-
-    if (inString) {
-      result += character;
-      if (escaped) {
-        escaped = false;
-      } else if (character === '\\') {
-        escaped = true;
-      } else if (character === '"') {
-        inString = false;
-      }
-      continue;
-    }
-
-    if (character === '"') {
-      inString = true;
-      result += character;
-      continue;
-    }
-
-    if (character === ',') {
-      let nextIndex = index + 1;
-      while (/\s/.test(source[nextIndex] || '')) nextIndex += 1;
-      if (source[nextIndex] === '}' || source[nextIndex] === ']') {
-        index = nextIndex - 1;
-        continue;
-      }
-    }
-
-    result += character;
-  }
-
-  return result;
-};
-
-const parseJsonc = (source) => JSON.parse(removeJsoncTrailingCommas(stripJsoncComments(source)));
 
 const generateCloudflareConfig = ({ baseConfig, environment, hyperdriveId, nodeProcessorEnabled = false }) => {
   const prefix = `${baseConfig.name}-${environment}`;
@@ -114,12 +32,10 @@ const generateCloudflareConfig = ({ baseConfig, environment, hyperdriveId, nodeP
     const name = queueName(prefix, queue);
     const deadLetterQueue = `${name}-dlq`;
     return {
-      queue,
       name,
       deadLetterQueue,
       binding: queueBinding(queue),
       concurrency,
-      policy: QUEUE_POLICY[queue],
     };
   });
 
@@ -174,13 +90,7 @@ const generateCloudflareConfig = ({ baseConfig, environment, hyperdriveId, nodeP
 const generateQueueExecutorConfig = ({ baseConfig, environment, hyperdriveId }) => {
   const prefix = `${baseConfig.name}-${environment}`;
   const queues = Object.keys(JOB_CONCURRENCY);
-  const {
-    durable_objects: _durableObjects,
-    migrations: _migrations,
-    queues: _queues,
-    triggers: _triggers,
-    ...config
-  } = baseConfig;
+  const { migrations: _migrations, triggers: _triggers, ...config } = baseConfig;
   return {
     ...config,
     name: `${prefix}-queue-executor`,

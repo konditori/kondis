@@ -9,7 +9,6 @@ export enum HttpStatus {
   PAYLOAD_TOO_LARGE = 413,
   TOO_MANY_REQUESTS = 429,
   NOT_IMPLEMENTED = 501,
-  INTERNAL_SERVER_ERROR = 500,
 }
 
 /**
@@ -34,13 +33,7 @@ export class TooManyRequestsError extends Data.TaggedError('TooManyRequestsError
   readonly retryAfterSeconds: number;
 }> {}
 
-export class UnsupportedOperationError extends Data.TaggedError('UnsupportedOperationError')<{
-  readonly message: string;
-}> {
-  constructor(message = 'This operation is not supported by the current backend') {
-    super({ message });
-  }
-}
+export class UnsupportedOperationError extends Data.TaggedError('UnsupportedOperationError')<DomainErrorFields> {}
 
 /**
 A database, storage, queue or platform call failed. The original rejection is kept as `cause`
@@ -139,13 +132,6 @@ export const toHttpError = (error: DomainError): HttpErrorResponse => {
         message: error.message,
         body: { statusCode: status, message: error.message },
         headers: { 'Retry-After': String(error.retryAfterSeconds) },
-      };
-    }
-    case 'UnsupportedOperationError': {
-      return {
-        status,
-        message: error.message,
-        body: { message: error.message, error: description, statusCode: status },
       };
     }
     default: {

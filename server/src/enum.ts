@@ -107,11 +107,8 @@ export enum TakeoutImportItemStatus {
   Duplicate = 'duplicate',
 }
 
-export enum TakeoutImportItemTerminalStatus {
-  Completed = 'completed',
-  Failed = 'failed',
-  Duplicate = 'duplicate',
-}
+export type TakeoutImportItemTerminalStatus =
+  TakeoutImportItemStatus.Completed | TakeoutImportItemStatus.Failed | TakeoutImportItemStatus.Duplicate;
 
 export enum AverageMetric {
   None = 'none',
@@ -158,11 +155,7 @@ export enum LiveActivityStatus {
   Discarded = 'discarded',
 }
 
-export enum LiveActivityProgressEventStatus {
-  Recording = 'recording',
-  Paused = 'paused',
-  Ended = 'ended',
-}
+export type LiveActivityProgressEventStatus = Exclude<LiveActivityStatus, LiveActivityStatus.Discarded>;
 
 export enum WorkerType {
   API = 'api',

@@ -53,14 +53,14 @@ describe(PgBossJobRepository.name, () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
 
-    jobs = testApp.get(PgBossJobRepository);
-    jobService = testApp.get(JobService);
-    uploads = testApp.get(UploadService);
-    activities = testApp.get(ActivityService);
-    uploadRepository = testApp.get(UploadRepository);
-    activityRepository = testApp.get(ActivityRepository);
-    databaseRepository = testApp.get(DatabaseRepository);
-    storageRepository = testApp.get(FileSystemStorageRepository);
+    jobs = testApp.app.jobRepository;
+    jobService = testApp.app.jobService;
+    uploads = testApp.app.uploadService;
+    activities = testApp.app.activityService;
+    uploadRepository = testApp.app.uploadRepository;
+    activityRepository = testApp.app.activityRepository;
+    databaseRepository = testApp.app.databaseRepository;
+    storageRepository = testApp.app.storageRepository;
   }, 60_000);
 
   beforeEach(async () => {

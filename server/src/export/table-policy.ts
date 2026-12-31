@@ -64,8 +64,6 @@ export const SERVER_EXPORT_TABLES = {
   takeout_import_item: { exclude: 'Import progress that refers to uploaded archives an export leaves out' },
 } as const satisfies Record<string, 'include' | { exclude: string }>;
 
-export type ServerExportTable = keyof typeof SERVER_EXPORT_TABLES;
-
 // The storage prefixes a server export copies: activity files, photos and avatars. Temporary files, uploaded
 // archives and exports are left out.
 export const SERVER_EXPORT_FILE_PREFIXES = ['activities/', 'avatars/', 'images/'] as const;

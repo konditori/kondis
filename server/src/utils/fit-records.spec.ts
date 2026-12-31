@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { ConsoleLogger } from 'src/logger';
 import { FitRepository } from 'src/repositories/fit.repository';
 import type { FitMessages } from 'src/types';
 import { splitFitRecords } from 'src/utils/fit-records';
@@ -101,7 +100,7 @@ const fieldDescription = (name: string) =>
 
 const decode = (contents: Uint8Array): FitMessages | string => {
   try {
-    return new FitRepository(new ConsoleLogger({ logLevels: [] })).decode(contents);
+    return new FitRepository().decode(contents);
   } catch (error) {
     return (error as Error).message;
   }

@@ -1,8 +1,7 @@
-import { Column, CreateDateColumn, Generated, Table, Timestamp } from 'src/schema/decorators';
+import type { Generated, Timestamp } from 'src/schema/decorators';
 
-@Table('user_block')
-export class UserBlockTable {
-  @Column({ type: 'text' }) blocker_id!: string;
-  @Column({ type: 'text' }) blocked_id!: string;
-  @CreateDateColumn() created_at!: Generated<Timestamp>;
+export interface UserBlockTable {
+  blocker_id: string;
+  blocked_id: string;
+  created_at: Generated<Timestamp>;
 }

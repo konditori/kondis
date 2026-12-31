@@ -82,7 +82,6 @@ describe(ActivityImageService.name, () => {
       caption: null,
       sort_order: 0,
       status: 'pending',
-      processing_version: 1,
     });
     const ingest = () =>
       sut.handleIngest({
@@ -187,7 +186,6 @@ describe(ActivityImageService.name, () => {
         caption: null,
         sort_order: place,
         status: 'ready',
-        processing_version: 1,
       });
       order.push(id);
     }

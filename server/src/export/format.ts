@@ -26,20 +26,20 @@ export const EXPORT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 const encoder = new TextEncoder();
 
-export const textEntry = (path: string, text: string, modified?: Date): ExportEntry => {
+export const textEntry = (path: string, text: string): ExportEntry => {
   const data = encoder.encode(text);
-  return { path, size: data.length, data, compress: true, modified };
+  return { path, size: data.length, data, compress: true };
 };
 
-export const jsonEntry = (path: string, value: unknown, modified?: Date): ExportEntry =>
-  textEntry(path, `${JSON.stringify(value, undefined, 2)}\n`, modified);
+export const jsonEntry = (path: string, value: unknown): ExportEntry =>
+  textEntry(path, `${JSON.stringify(value, undefined, 2)}\n`);
 
-export const jsonlEntry = (path: string, rows: Iterable<unknown>, modified?: Date): ExportEntry => {
+export const jsonlEntry = (path: string, rows: Iterable<unknown>): ExportEntry => {
   let text = '';
   for (const row of rows) {
     text += `${JSON.stringify(row)}\n`;
   }
-  return textEntry(path, text, modified);
+  return textEntry(path, text);
 };
 
 type CsvValue = string | number | boolean | Date | null | undefined;
@@ -68,12 +68,8 @@ export const toCsv = (columns: readonly string[], rows: Iterable<readonly CsvVal
   return text;
 };
 
-export const csvEntry = (
-  path: string,
-  columns: readonly string[],
-  rows: Iterable<readonly CsvValue[]>,
-  modified?: Date,
-): ExportEntry => textEntry(path, toCsv(columns, rows), modified);
+export const csvEntry = (path: string, columns: readonly string[], rows: Iterable<readonly CsvValue[]>): ExportEntry =>
+  textEntry(path, toCsv(columns, rows));
 
 export const toDate = (value: Date | string): Date => (value instanceof Date ? value : new Date(value));
 

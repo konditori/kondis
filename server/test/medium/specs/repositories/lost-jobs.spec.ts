@@ -263,7 +263,7 @@ describe('jobs whose server died', () => {
 
   it('end the import item of a parse that is given up, so the import finishes', async () => {
     const importId = crypto.randomUUID();
-    await takeout.create(importId, userId);
+    await db.insertInto('takeout_import').values({ id: importId, user_id: userId }).execute();
     await takeout.registerItems(importId, userId, [
       { itemKey: 'a', kind: TakeoutImportItemKind.Activity, metadata: {} },
     ]);

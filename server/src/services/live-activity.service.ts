@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import type { LiveActivityCreateDto, LiveActivityPointsDto, LiveActivityStateDto } from 'src/dtos/live-activity.dto';
 import { squashCause } from 'src/effect';
-import { LiveActivityProgressEventStatus, LiveActivityStatus } from 'src/enum';
+import { LiveActivityStatus, type LiveActivityProgressEventStatus } from 'src/enum';
 import { NotFoundError, type AppError } from 'src/errors';
 import { LiveActivityRepository } from 'src/repositories/live-activity.repository';
 import { BaseService } from 'src/services/base.service';
@@ -46,10 +46,7 @@ export class LiveService extends BaseService {
   */
   get(id: string, userId: string, after?: number) {
     return Effect.gen(this, function* () {
-      const activity = yield* this.liveActivityRepository.getById(id, userId);
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
-      }
+      const activity = yield* this.requireOwn(id, userId);
       return yield* this.toDto(activity, userId, after);
     });
   }
@@ -67,10 +64,7 @@ export class LiveService extends BaseService {
 
   appendPoints(id: string, userId: string, input: LiveActivityPointsDto) {
     return Effect.gen(this, function* () {
-      const activity = yield* this.liveActivityRepository.getById(id, userId);
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
-      }
+      const activity = yield* this.requireOwn(id, userId);
       if (activity.status === LiveActivityStatus.Ended || activity.status === LiveActivityStatus.Discarded) {
         return { id: activity.id, lastSequence: activity.last_sequence };
       }
@@ -107,10 +101,7 @@ export class LiveService extends BaseService {
 
   updateState(id: string, userId: string, input: LiveActivityStateDto) {
     return Effect.gen(this, function* () {
-      const activity = yield* this.liveActivityRepository.getById(id, userId);
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
-      }
+      const activity = yield* this.requireOwn(id, userId);
       if (activity.status === LiveActivityStatus.Discarded) {
         return yield* this.toDto(activity, userId, activity.last_sequence);
       }
@@ -162,10 +153,7 @@ export class LiveService extends BaseService {
 
   createShare(id: string, userId: string) {
     return Effect.gen(this, function* () {
-      const activity = yield* this.liveActivityRepository.getById(id, userId);
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
-      }
+      yield* this.requireOwn(id, userId);
       const token = this.cryptoRepository.randomToken(24);
       const expiresAt = new Date(Date.now() + SHARE_LIFETIME_MS);
       const tokenHash = yield* this.cryptoRepository.sha256(token);
@@ -176,20 +164,14 @@ export class LiveService extends BaseService {
 
   revokeShare(id: string, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
-      const activity = yield* this.liveActivityRepository.getById(id, userId);
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
-      }
+      yield* this.requireOwn(id, userId);
       yield* this.liveActivityRepository.clearShareToken(id);
     });
   }
 
   discard(id: string, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
-      const activity = yield* this.liveActivityRepository.getById(id, userId);
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
-      }
+      const activity = yield* this.requireOwn(id, userId);
       yield* this.liveActivityRepository.clearShareToken(id);
       yield* this.liveActivityRepository.updateProgress(
         id,
@@ -210,19 +192,20 @@ export class LiveService extends BaseService {
 
   delete(id: string, userId: string): Effect.Effect<void, AppError> {
     return Effect.gen(this, function* () {
-      const activity = yield* this.liveActivityRepository.getById(id, userId);
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
-      }
+      yield* this.requireOwn(id, userId);
       yield* this.liveActivityRepository.deleteById(id, userId);
     });
   }
 
-  private toDto(activity: Awaited<ReturnType<LiveActivityRepository['getById']>> & {}, viewerId?: string, after = 0) {
+  private requireOwn(id: string, userId: string): Effect.Effect<StoredLiveActivity, AppError> {
     return Effect.gen(this, function* () {
-      if (!activity) {
-        return yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' }));
-      }
+      const activity = yield* this.liveActivityRepository.getById(id, userId);
+      return activity ?? (yield* Effect.fail(new NotFoundError({ message: 'Live activity not found' })));
+    });
+  }
+
+  private toDto(activity: StoredLiveActivity, viewerId?: string, after = 0) {
+    return Effect.gen(this, function* () {
       // Strength workouts have no points; the athlete is shown to signed-in viewers only. The route stops at the
       // last_sequence read above, so that a viewer who asks for what follows it gets every point once.
       const [route, athlete] = yield* Effect.all(

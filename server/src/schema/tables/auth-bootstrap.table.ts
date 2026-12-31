@@ -1,8 +1,7 @@
-import { Column, CreateDateColumn, Generated, Table, Timestamp } from 'src/schema/decorators';
+import type { Generated, Timestamp } from 'src/schema/decorators';
 
-@Table('auth_bootstrap')
-export class AuthBootstrapTable {
-  @Column({ type: 'boolean' }) id!: Generated<boolean>;
-  @Column({ type: 'text' }) token_hash!: string;
-  @CreateDateColumn() created_at!: Generated<Timestamp>;
+export interface AuthBootstrapTable {
+  id: Generated<boolean>;
+  token_hash: string;
+  created_at: Generated<Timestamp>;
 }

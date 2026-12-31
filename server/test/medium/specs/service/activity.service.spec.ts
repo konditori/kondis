@@ -78,10 +78,10 @@ describe(ActivityService.name, () => {
     db = createMediumTestDatabase();
     testApp = await createTestApp();
 
-    activities = testApp.get(ActivityRepository);
-    uploads = testApp.get(UploadRepository);
-    sut = testApp.get(ActivityService);
-    jobs = testApp.get(PgBossJobRepository);
+    activities = testApp.app.activityRepository;
+    uploads = testApp.app.uploadRepository;
+    sut = testApp.app.activityService;
+    jobs = testApp.app.jobRepository;
     factory = createMediumFactory(db);
   });
 
@@ -107,48 +107,20 @@ describe(ActivityService.name, () => {
     sport: ActivityType.Run | ActivityType.Ride = ActivityType.Run,
   ) => factory.newActivity(testUser.id, startedAt, name, streams, {}, sport);
 
-  const serviceApi = {
-    listRecent: (query: Parameters<PromiseService<ActivityService>['listRecent']>[0]) =>
-      sut.listRecent(query, testUser.id),
-    listBestEfforts: (params: {
-      sport: Parameters<PromiseService<ActivityService>['listBestEfforts']>[0];
-      type: Parameters<PromiseService<ActivityService>['listBestEfforts']>[1];
-    }) => sut.listBestEfforts(params.sport, params.type, testUser.id),
-    getById: async ({ id }: { id: string }) => {
-      const activity = await sut.getById(id, testUser.id);
-      if (!activity) {
-        throw new Error(`Activity ${id} does not exist`);
-      }
-      return activity;
-    },
-    listMatchedRoutes: async ({ id }: { id: string }) => {
-      const matches = await sut.listMatchedRoutes(id, testUser.id);
-      if (!matches) {
-        throw new Error(`Activity ${id} does not exist`);
-      }
-      return matches;
-    },
-    updateById: async (
-      { id }: { id: string },
-      payload: {
-        name?: string;
-        description?: string;
-        sport?: ActivityType.Run | ActivityType.Ride | ActivityType.TrailRun;
-        startedAt?: string;
-        excludeFromRankings?: boolean;
-        tags?: ('race' | 'long_run')[];
-      },
-    ) => {
-      const updated = await sut.updateById(id, testUser.id, {
-        ...payload,
-        startedAt: payload.startedAt ? new Date(payload.startedAt) : undefined,
-      });
-      if (!updated) {
-        throw new Error(`Activity ${id} does not exist`);
-      }
-      return updated;
-    },
-    deleteById: ({ id }: { id: string }) => sut.deleteById(id, testUser.id),
+  const getActivity = async (id: string) => {
+    const activity = await sut.getById(id, testUser.id);
+    if (!activity) {
+      throw new Error(`Activity ${id} does not exist`);
+    }
+    return activity;
+  };
+
+  const updateActivity = async (id: string, input: Parameters<typeof sut.updateById>[2]) => {
+    const updated = await sut.updateById(id, testUser.id, input);
+    if (!updated) {
+      throw new Error(`Activity ${id} does not exist`);
+    }
+    return updated;
   };
 
   const bestEffortRecord = async (sport: 'run' | 'ride', type: string) => {
@@ -226,7 +198,7 @@ describe(ActivityService.name, () => {
       await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'older');
       const newerId = await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'newer');
 
-      const response = await serviceApi.listRecent({ limit: 50 });
+      const response = await sut.listRecent({ limit: 50 }, testUser.id);
 
       expect(response.activities).toHaveLength(2);
       expect(response.activities[0].id).toBe(newerId);
@@ -241,7 +213,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Longitude, data: [15.6211, 15.6222, 15.6234] },
       ]);
 
-      const response = await serviceApi.listRecent({ limit: 50 });
+      const response = await sut.listRecent({ limit: 50 }, testUser.id);
       expect(response.activities[0].track).toEqual({
         type: 'LineString',
         coordinates: [
@@ -268,12 +240,12 @@ describe(ActivityService.name, () => {
       await createActivity(new Date('2024-01-01T09:00:00.000Z'), 'middle');
       await createActivity(new Date('2024-01-01T10:00:00.000Z'), 'newest');
 
-      const first = await serviceApi.listRecent({ limit: 2 });
+      const first = await sut.listRecent({ limit: 2 }, testUser.id);
       expect(first.activities.map(({ name }) => name)).toEqual(['newest', 'middle']);
       expect(first.nextCursor).not.toBeNull();
       expect(first.total).toBe(3);
 
-      const second = await serviceApi.listRecent({ limit: 2, cursor: first.nextCursor ?? undefined });
+      const second = await sut.listRecent({ limit: 2, cursor: first.nextCursor ?? undefined }, testUser.id);
       expect(second.activities.map(({ name }) => name)).toEqual(['oldest']);
       expect(second.nextCursor).toBeNull();
       expect(second.total).toBe(3);
@@ -297,7 +269,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Time, data: [0, 130, 310] },
       ]);
 
-      const response = await serviceApi.listRecent({ limit: 50 });
+      const response = await sut.listRecent({ limit: 50 }, testUser.id);
       const second = response.activities.find(({ id }) => id === secondId);
       const fourth = response.activities.find(({ name }) => name === 'fourth');
 
@@ -322,7 +294,7 @@ describe(ActivityService.name, () => {
         ActivityType.Ride,
       );
 
-      const recent = await serviceApi.listRecent({ limit: 50 });
+      const recent = await sut.listRecent({ limit: 50 }, testUser.id);
       const activity = recent.activities.find(({ id }) => id === activityId);
 
       expect(activity?.topBestEfforts?.some(({ type }) => type.startsWith('power_'))).toBe(true);
@@ -330,13 +302,16 @@ describe(ActivityService.name, () => {
     });
 
     it('rejects unknown tags and malformed cursors', async () => {
-      await expect(serviceApi.listRecent({ tags: 'race,unknown' })).rejects.toBeInstanceOf(BadRequestError);
-      await expect(serviceApi.listRecent({ cursor: 'not-json' })).rejects.toThrow('Invalid activity cursor');
+      await expect(sut.listRecent({ tags: 'race,unknown' }, testUser.id)).rejects.toBeInstanceOf(BadRequestError);
+      await expect(sut.listRecent({ cursor: 'not-json' }, testUser.id)).rejects.toThrow('Invalid activity cursor');
       await expect(
-        serviceApi.listRecent({ cursor: Buffer.from(JSON.stringify(['not-a-date', 'id'])).toString('base64url') }),
+        sut.listRecent(
+          { cursor: Buffer.from(JSON.stringify(['not-a-date', 'id'])).toString('base64url') },
+          testUser.id,
+        ),
       ).rejects.toThrow('Invalid activity cursor');
       const badId = JSON.stringify(['2024-01-01T08:00:00.000Z', 'not-a-uuid']);
-      await expect(serviceApi.listRecent({ cursor: Buffer.from(badId).toString('base64url') })).rejects.toThrow(
+      await expect(sut.listRecent({ cursor: Buffer.from(badId).toString('base64url') }, testUser.id)).rejects.toThrow(
         'Invalid activity cursor',
       );
     });
@@ -345,7 +320,7 @@ describe(ActivityService.name, () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'tagged run');
       await activities.update(activityId, { tags: ['race'] });
 
-      const response = await serviceApi.listRecent({ tags: ' race, race, ' });
+      const response = await sut.listRecent({ tags: ' race, race, ' }, testUser.id);
 
       expect(response.activities.map(({ id }) => id)).toEqual([activityId]);
     });
@@ -370,7 +345,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Time, data: [0, 1600] },
       ]);
 
-      const response = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      const response = await sut.listBestEfforts('run', '5k', testUser.id);
 
       expect(response.efforts.map(({ activityName, overallRank }) => ({ activityName, overallRank }))).toEqual([
         { activityName: 'bronze', overallRank: 3 },
@@ -398,21 +373,21 @@ describe(ActivityService.name, () => {
         { type: StreamType.Time, data: [0, 1600] },
       ]);
 
-      await serviceApi.updateById({ id: goldId }, { excludeFromRankings: true });
+      await updateActivity(goldId, { excludeFromRankings: true });
       await jobs.waitForQueueCompletion(
         QueueName.ActivityParsing,
         QueueName.ActivityEnrichment,
         QueueName.ActivityRanking,
       );
 
-      const history = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      const history = await sut.listBestEfforts('run', '5k', testUser.id);
       expect(history.efforts.map(({ activityName, overallRank }) => ({ activityName, overallRank }))).toEqual([
         { activityName: 'silver becomes gold', overallRank: 1 },
         { activityName: 'bronze becomes silver', overallRank: 2 },
         { activityName: 'fourth becomes bronze', overallRank: 3 },
       ]);
 
-      const excludedActivity = await serviceApi.getById({ id: goldId });
+      const excludedActivity = await getActivity(goldId);
       expect(excludedActivity.excludeFromRankings).toBe(true);
       expect(excludedActivity.bestEfforts?.find(({ type }) => type === '5k')).toMatchObject({ elapsedTime: 1300 });
     });
@@ -431,7 +406,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Time, data: [0, 1450] },
       ]);
 
-      const response = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      const response = await sut.listBestEfforts('run', '5k', testUser.id);
 
       expect(response.type).toBe('5k');
       expect(response.efforts.map(({ activityName }) => activityName)).toEqual(['first', 'yearly best', 'later']);
@@ -468,7 +443,7 @@ describe(ActivityService.name, () => {
       await expect(fiveKRanks(fasterOtherId)).resolves.toEqual({ overall_rank: 1, year_rank: 1 });
       await expect(fiveKRanks(otherId)).resolves.toEqual({ overall_rank: 2, year_rank: 2 });
       await expect(fiveKRanks(ownId)).resolves.toEqual({ overall_rank: 1, year_rank: 1 });
-      const response = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      const response = await sut.listBestEfforts('run', '5k', testUser.id);
       expect(response.efforts).toEqual([expect.objectContaining({ activityId: ownId, overallRank: 1, yearRank: 1 })]);
     });
 
@@ -480,7 +455,7 @@ describe(ActivityService.name, () => {
       await activities.update(rideId, { sport: ActivityType.Ride });
       await sut.handleActivityBestEffortCompute({ id: rideId });
 
-      const response = await serviceApi.listBestEfforts({ sport: ActivityType.Ride, type: '20k' });
+      const response = await sut.listBestEfforts(ActivityType.Ride, '20k', testUser.id);
 
       expect(response.sport).toBe('ride');
       expect(response.options.map(({ type }) => type)).toContain('longest_ride');
@@ -491,7 +466,7 @@ describe(ActivityService.name, () => {
     });
 
     it('rejects a best-effort type from another sport', async () => {
-      await expect(serviceApi.listBestEfforts({ sport: 'run', type: '100k' as '5k' })).rejects.toThrow(
+      await expect(sut.listBestEfforts('run', '100k' as '5k', testUser.id)).rejects.toThrow(
         '100k is not a supported run best-effort distance',
       );
     });
@@ -540,7 +515,7 @@ describe(ActivityService.name, () => {
       await db.updateTable('activity').set({ exclude_from_rankings: true }).where('id', '=', excluded).execute();
 
       expect(await bestEffortRecord('run', '10k')).toMatchObject({ activityId: second });
-      const history = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      const history = await sut.listBestEfforts('run', '5k', testUser.id);
       expect(history.options.map(({ type }) => type)).toContain('10k');
       const records = await sut.profileEnduranceRecords(testUser.id, testUser.id);
       expect(records.run5k).toMatchObject({ activityId: second });
@@ -562,15 +537,15 @@ describe(ActivityService.name, () => {
     it('returns null analysis fields while computations are pending', async () => {
       const activityId = await factory.newPendingActivity(testUser.id);
 
-      const activity = await serviceApi.getById({ id: activityId });
-      const list = await serviceApi.listRecent({ limit: 50 });
-      const matches = await serviceApi.listMatchedRoutes({ id: activityId });
+      const activity = await getActivity(activityId);
+      const list = await sut.listRecent({ limit: 50 }, testUser.id);
+      const matches = await sut.listMatchedRoutes(activityId, testUser.id);
 
       expect(activity.metrics).toBeNull();
       expect(activity.bestEfforts).toBeNull();
       expect(activity.matchedRouteCount).toBeNull();
       expect(list.activities[0].topBestEfforts).toBeNull();
-      expect(matches.activities).toBeNull();
+      expect(matches?.activities).toBeNull();
     });
 
     it('returns persisted running best efforts in standard-distance order', async () => {
@@ -581,7 +556,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Altitude, data: [10, 15, 7, 20] },
       ]);
 
-      const activity = await serviceApi.getById({ id: activityId });
+      const activity = await getActivity(activityId);
 
       expect(activity.bestEfforts?.map(({ type }) => type)).toEqual(['400m', '1k', 'half_mile', '1_mile']);
       expect(activity.bestEfforts?.find(({ type }) => type === '1_mile')?.elapsedTime).toBeCloseTo(402.336);
@@ -610,7 +585,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Time, data: [0, 220] },
       ]);
 
-      const activity = await serviceApi.getById({ id: activityId });
+      const activity = await getActivity(activityId);
 
       expect(activity.bestEfforts?.find(({ type }) => type === '1k')).toMatchObject({
         overallRank: 4,
@@ -651,7 +626,7 @@ describe(ActivityService.name, () => {
       );
       await db.updateTable('activity').set({ map_type: mapType }).where('id', '=', activityId).execute();
 
-      const activity = await serviceApi.getById({ id: activityId });
+      const activity = await getActivity(activityId);
 
       expect(ActivityDetailSchema.parse(activity)).toEqual(activity);
       if (mapType === ActivityMapType.Heatmap) {
@@ -690,7 +665,7 @@ describe(ActivityService.name, () => {
           .set({ map_type: ActivityMapType.Heatmap })
           .where('id', '=', activityId)
           .execute();
-        const { track: fullTrack, analysis, heatmapRoute, ...rest } = await serviceApi.getById({ id: activityId });
+        const { track: fullTrack, analysis, heatmapRoute, ...rest } = await getActivity(activityId);
         const getStreams = vi.spyOn(activities, 'getStreams');
         const ask = async (query: Parameters<typeof sut.getById>[2]) => {
           getStreams.mockClear();
@@ -833,7 +808,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Longitude, data: [18, 18.000001, 18.000002] },
       ]);
 
-      const activity = await serviceApi.getById({ id: activityId });
+      const activity = await getActivity(activityId);
 
       expect(activity.track?.coordinates).toHaveLength(3);
       await expect(
@@ -881,14 +856,14 @@ describe(ActivityService.name, () => {
         { type: StreamType.Longitude, data: [18.0686, 18.079, 18.075, 18.0686] },
       ]);
 
-      const detail = await serviceApi.getById({ id: first });
-      const response = await serviceApi.listMatchedRoutes({ id: first });
+      const detail = await getActivity(first);
+      const response = await sut.listMatchedRoutes(first, testUser.id);
 
       expect(detail.matchedRouteCount).toBe(3);
-      expect(response.activities?.map(({ id }) => id)).toEqual([first, second, lateStart]);
+      expect(response?.activities?.map(({ id }) => id)).toEqual([first, second, lateStart]);
 
       await db.deleteFrom('activity_route_match').where('activity_id', '=', first).execute();
-      const detailAfterRemovingPersistedMatches = await serviceApi.getById({ id: first });
+      const detailAfterRemovingPersistedMatches = await getActivity(first);
       expect(detailAfterRemovingPersistedMatches.matchedRouteCount).toBe(0);
     });
 
@@ -1182,7 +1157,7 @@ describe(ActivityService.name, () => {
     it('returns no route matches for an activity without GPS data', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'indoor run');
 
-      const activity = await serviceApi.getById({ id: activityId });
+      const activity = await getActivity(activityId);
 
       expect(activity.matchedRouteCount).toBe(0);
     });
@@ -1194,7 +1169,7 @@ describe(ActivityService.name, () => {
       ]);
       await db.deleteFrom('activity_best_effort').where('activity_id', '=', activityId).execute();
 
-      const activity = await serviceApi.getById({ id: activityId });
+      const activity = await getActivity(activityId);
 
       expect(activity.bestEfforts).toEqual([]);
       await expect(
@@ -1207,7 +1182,7 @@ describe(ActivityService.name, () => {
     it('updates the activity name and description', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'before');
 
-      const updated = await serviceApi.updateById({ id: activityId }, { name: 'after', description: 'A lovely run' });
+      const updated = await updateActivity(activityId, { name: 'after', description: 'A lovely run' });
 
       expect(updated.id).toBe(activityId);
       expect(updated.name).toBe('after');
@@ -1217,13 +1192,10 @@ describe(ActivityService.name, () => {
     it('updates sport and startedAt', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'before');
 
-      const updated = await serviceApi.updateById(
-        { id: activityId },
-        {
-          sport: ActivityType.TrailRun,
-          startedAt: '2024-01-01T10:15:00.000Z',
-        },
-      );
+      const updated = await updateActivity(activityId, {
+        sport: ActivityType.TrailRun,
+        startedAt: new Date('2024-01-01T10:15:00.000Z'),
+      });
       await jobs.waitForQueueCompletion(
         QueueName.ActivityParsing,
         QueueName.ActivityEnrichment,
@@ -1239,25 +1211,25 @@ describe(ActivityService.name, () => {
         { type: StreamType.Distance, data: [0, 400, 1000] },
         { type: StreamType.Time, data: [0, 100, 250] },
       ]);
-      const initialActivity = await serviceApi.getById({ id: activityId });
+      const initialActivity = await getActivity(activityId);
       expect(initialActivity.bestEfforts).toHaveLength(3);
 
-      await serviceApi.updateById({ id: activityId }, { sport: ActivityType.Ride });
+      await updateActivity(activityId, { sport: ActivityType.Ride });
       await jobs.waitForQueueCompletion(
         QueueName.ActivityParsing,
         QueueName.ActivityEnrichment,
         QueueName.ActivityRanking,
       );
-      const rideActivity = await serviceApi.getById({ id: activityId });
+      const rideActivity = await getActivity(activityId);
       expect(rideActivity.bestEfforts?.map(({ type }) => type)).toEqual(['longest_ride', 'elevation_gain']);
 
-      await serviceApi.updateById({ id: activityId }, { sport: ActivityType.Run });
+      await updateActivity(activityId, { sport: ActivityType.Run });
       await jobs.waitForQueueCompletion(
         QueueName.ActivityParsing,
         QueueName.ActivityEnrichment,
         QueueName.ActivityRanking,
       );
-      const runActivity = await serviceApi.getById({ id: activityId });
+      const runActivity = await getActivity(activityId);
       expect(runActivity.bestEfforts).toHaveLength(3);
     });
 
@@ -1275,12 +1247,12 @@ describe(ActivityService.name, () => {
         { type: StreamType.Time, data: [0, 1500] },
       ]);
 
-      await serviceApi.updateById({ id: goldId }, { excludeFromRankings: true });
+      await updateActivity(goldId, { excludeFromRankings: true });
 
       // The request keeps the efforts and takes their medals away. The others move up in the worker.
-      const immediatelyHidden = await serviceApi.listRecent({ limit: 50 });
+      const immediatelyHidden = await sut.listRecent({ limit: 50 }, testUser.id);
       expect(immediatelyHidden.activities.find(({ id }) => id === goldId)?.topBestEfforts).toEqual([]);
-      const immediateDetail = await serviceApi.getById({ id: goldId });
+      const immediateDetail = await getActivity(goldId);
       expect(immediateDetail.bestEfforts).not.toHaveLength(0);
       expect(
         immediateDetail.bestEfforts?.every(
@@ -1293,17 +1265,17 @@ describe(ActivityService.name, () => {
         QueueName.ActivityEnrichment,
         QueueName.ActivityRanking,
       );
-      const afterAdd = await serviceApi.listRecent({ limit: 50 });
+      const afterAdd = await sut.listRecent({ limit: 50 }, testUser.id);
       expect(afterAdd.activities.find(({ id }) => id === goldId)?.topBestEfforts).toEqual([]);
-      const goldActivity = await serviceApi.getById({ id: goldId });
+      const goldActivity = await getActivity(goldId);
       expect(goldActivity.bestEfforts).toEqual(expect.arrayContaining([expect.objectContaining({ type: '5k' })]));
-      const effortsAfterAdd = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      const effortsAfterAdd = await sut.listBestEfforts('run', '5k', testUser.id);
       expect(effortsAfterAdd.efforts.map(({ activityName, overallRank }) => ({ activityName, overallRank }))).toEqual([
         { activityName: 'silver', overallRank: 1 },
         { activityName: 'bronze', overallRank: 2 },
       ]);
 
-      await serviceApi.updateById({ id: goldId }, { excludeFromRankings: false });
+      await updateActivity(goldId, { excludeFromRankings: false });
       // Re-enabling ranking also queues a ranking; do not rely on the
       // request thread to make the old podium correct.
       await jobs.waitForQueueCompletion(
@@ -1312,11 +1284,11 @@ describe(ActivityService.name, () => {
         QueueName.ActivityRanking,
       );
 
-      const afterRemove = await serviceApi.listRecent({ limit: 50 });
+      const afterRemove = await sut.listRecent({ limit: 50 }, testUser.id);
       expect(afterRemove.activities.find(({ id }) => id === goldId)?.topBestEfforts).toEqual(
         expect.arrayContaining([expect.objectContaining({ overallRank: 1 })]),
       );
-      const effortsAfterRemove = await serviceApi.listBestEfforts({ sport: 'run', type: '5k' });
+      const effortsAfterRemove = await sut.listBestEfforts('run', '5k', testUser.id);
       expect(
         effortsAfterRemove.efforts.map(({ activityName, overallRank }) => ({ activityName, overallRank })),
       ).toEqual([
@@ -1341,7 +1313,7 @@ describe(ActivityService.name, () => {
       try {
         // The apps send every field, changed or not.
         const editor = { sport: ActivityType.Run, excludeFromRankings: false, tags: [] } as const;
-        await serviceApi.updateById({ id: activityId }, { ...editor, tags: [], name: 'after' });
+        await updateActivity(activityId, { ...editor, tags: [], name: 'after' });
         const renamed = await activities.getById(activityId);
         expect(renamed).toEqual({
           ...before,
@@ -1351,7 +1323,7 @@ describe(ActivityService.name, () => {
         });
 
         // Saving the same again changes nothing at all.
-        await serviceApi.updateById({ id: activityId }, { ...editor, tags: [], name: 'after' });
+        await updateActivity(activityId, { ...editor, tags: [], name: 'after' });
         await expect(activities.getById(activityId)).resolves.toEqual(renamed);
 
         expect(queueAll).not.toHaveBeenCalled();
@@ -1370,7 +1342,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Time, data: [0, 250] },
       ]);
 
-      await serviceApi.updateById({ id: activityId }, { startedAt: '2025-01-01T08:00:00.000Z' });
+      await updateActivity(activityId, { startedAt: new Date('2025-01-01T08:00:00.000Z') });
       await jobs.waitForQueueCompletion(
         QueueName.ActivityParsing,
         QueueName.ActivityEnrichment,
@@ -1404,11 +1376,11 @@ describe(ActivityService.name, () => {
     it('rejects incompatible long-run tags and deduplicates valid tags', async () => {
       const activityId = await createActivity(new Date('2024-01-01T08:00:00.000Z'), 'ride', [], ActivityType.Ride);
 
-      await expect(serviceApi.updateById({ id: activityId }, { tags: ['long_run'] })).rejects.toThrow(
+      await expect(updateActivity(activityId, { tags: ['long_run'] })).rejects.toThrow(
         'Long Run is only available for run activities',
       );
 
-      const updated = await serviceApi.updateById({ id: activityId }, { tags: ['race', 'race'] });
+      const updated = await updateActivity(activityId, { tags: ['race', 'race'] });
       expect(updated.tags).toEqual(['race']);
     });
 
@@ -1490,7 +1462,7 @@ describe(ActivityService.name, () => {
       const activityBefore = await activities.getById(activityId);
       expect(activityBefore).toBeDefined();
 
-      await serviceApi.deleteById({ id: activityId });
+      await sut.deleteById(activityId, testUser.id);
 
       expect(await uploads.getById(activityBefore!.upload_id)).toBeUndefined();
     });
@@ -1505,7 +1477,7 @@ describe(ActivityService.name, () => {
         { type: StreamType.Time, data: [0, 240] },
       ]);
 
-      await serviceApi.deleteById({ id: firstId });
+      await sut.deleteById(firstId, testUser.id);
       await jobs.waitForQueueCompletion(
         QueueName.ActivityParsing,
         QueueName.ActivityEnrichment,
@@ -1523,7 +1495,7 @@ describe(ActivityService.name, () => {
     });
 
     it('returns false for a missing activity id', async () => {
-      await expect(serviceApi.deleteById({ id: MISSING_UUID })).resolves.toBe(false);
+      await expect(sut.deleteById(MISSING_UUID, testUser.id)).resolves.toBe(false);
     });
 
     it('does not allow another user to delete an activity', async () => {

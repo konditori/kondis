@@ -2,7 +2,9 @@ import { sql, type Insertable, type Updateable } from 'kysely';
 
 import { ActivityType } from 'src/enum';
 
+import { jsonb } from 'src/db/database';
 import type { StrengthBlock, StrengthSet } from 'src/db/schema';
+import { notBlocked } from 'src/repositories/social.repository';
 import type { ExerciseTable } from 'src/schema/tables/exercise.table';
 import type { StrengthExercisePreferenceTable } from 'src/schema/tables/strength-exercise-preference.table';
 import type { StrengthImportTable } from 'src/schema/tables/strength-import.table';
@@ -14,10 +16,6 @@ import { MAX_E1RM_REPS, type E1rmFormula } from 'src/strength/calc';
 import type { Gym } from 'src/strength/gyms';
 import type { KondisDatabase, KondisExecutor } from 'src/types';
 
-/**
-Pass objects and arrays to jsonb columns as text; node-postgres would turn an array into a Postgres array.
-*/
-const jsonb = (value: unknown) => sql<never>`${JSON.stringify(value)}::jsonb`;
 const hasValues = (set: object) => Object.values(set).some((value) => value !== undefined);
 
 // Rows of one multi-row insert: well under PostgreSQL's 65,535 parameters for the widest strength table.
@@ -52,22 +50,9 @@ const finishedWorkoutsHash = (userId: string) => sql<string>`(
   SELECT coalesce(bit_xor(uuid_hash_extended(id, revision)), 0)::text FROM strength_workout
   WHERE user_id = ${userId}::uuid AND status = 'finished')`;
 
-export type HistorySet = {
-  exercise_id: string;
-  workout_id: string;
-  workout_name: string;
-  activity_id: string | null;
-  started_at: Date;
-  kind: StrengthSet['kind'];
-  weight_kg: number | null;
-  entered_unit: StrengthSet['entered_unit'];
-  reps: number | null;
-  duration_seconds: number | null;
-  distance_m: number | null;
-  rpe: number | null;
-  rir: number | null;
-  failed: boolean;
-};
+// A set as a client sends it: what it leaves out keeps the stored value.
+type StrengthSetInput = Omit<StrengthSet, 'note' | 'max_reps' | 'target_rpe'> &
+  Partial<Pick<StrengthSet, 'note' | 'max_reps' | 'target_rpe'>>;
 
 export type BestSet = { exercise_id: string; weight_kg: number; reps: number };
 
@@ -247,10 +232,6 @@ export class StrengthRepository {
       .executeTakeFirst();
   }
 
-  getWorkoutByActivityId(activityId: string) {
-    return this.db.selectFrom('strength_workout').selectAll().where('activity_id', '=', activityId).executeTakeFirst();
-  }
-
   async lockHistory(executor: KondisExecutor, userId: string) {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended('kondis-strength:' || ${userId}::text, 0))`.execute(
       executor,
@@ -302,14 +283,6 @@ export class StrengthRepository {
 
   async updateImport(id: string, values: Updateable<StrengthImportTable>) {
     await this.db.updateTable('strength_import').set(values).where('id', '=', id).execute();
-  }
-
-  getWorkoutByLiveActivityId(liveActivityId: string) {
-    return this.db
-      .selectFrom('strength_workout')
-      .selectAll()
-      .where('live_activity_id', '=', liveActivityId)
-      .executeTakeFirst();
   }
 
   createWorkout(executor: KondisExecutor, values: Insertable<StrengthWorkoutTable>) {
@@ -417,13 +390,8 @@ export class StrengthRepository {
   async insertWorkoutRows(
     executor: KondisExecutor,
     blocks: readonly StrengthBlock[],
-    sets: readonly (Omit<StrengthSet, 'note' | 'max_reps' | 'target_rpe'> & {
-      note?: string | null;
-      max_reps?: boolean;
-      target_rpe?: number | null;
-    })[],
+    sets: readonly StrengthSetInput[],
   ): Promise<void> {
-    // A statement takes at most 65,535 parameters, and a set has 20 columns.
     for (let offset = 0; offset < blocks.length; offset += INSERT_CHUNK_ROWS) {
       await executor
         .insertInto('strength_block')
@@ -447,14 +415,7 @@ export class StrengthRepository {
     return Number(result.numDeletedRows) > 0;
   }
 
-  async upsertSet(
-    executor: KondisExecutor,
-    set: Omit<StrengthSet, 'note' | 'max_reps' | 'target_rpe'> & {
-      note?: string | null;
-      max_reps?: boolean;
-      target_rpe?: number | null;
-    },
-  ): Promise<boolean> {
+  async upsertSet(executor: KondisExecutor, set: StrengthSetInput): Promise<boolean> {
     const result = await executor
       .insertInto('strength_set')
       .values(set)
@@ -551,19 +512,8 @@ export class StrengthRepository {
 
   // ---------- history
 
-  /**
-  Every completed set of these exercises from finished workouts, oldest first.
-  */
-  listHistorySets(
-    userId: string,
-    exerciseIds: readonly string[],
-    excludeWorkoutId?: string,
-    executor: KondisExecutor = this.db,
-  ): Promise<HistorySet[]> {
-    if (exerciseIds.length === 0) {
-      return Promise.resolve([]);
-    }
-    return executor
+  private historySets() {
+    return this.db
       .selectFrom('strength_set')
       .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
       .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
@@ -582,16 +532,25 @@ export class StrengthRepository {
         'strength_set.rpe',
         'strength_set.rir',
         'strength_set.failed',
-      ])
+      ]);
+  }
+
+  /**
+  Every completed set of these exercises from finished workouts, oldest first.
+  */
+  async listHistorySets(userId: string, exerciseIds: readonly string[]) {
+    if (exerciseIds.length === 0) {
+      return [];
+    }
+    return this.historySets()
       .where('strength_workout.user_id', '=', userId)
       .where('strength_workout.status', '=', 'finished')
       .where('strength_block.exercise_id', 'in', [...exerciseIds])
       .where('strength_set.completed_at', 'is not', null)
-      .$if(!!excludeWorkoutId, (q) => q.where('strength_workout.id', '!=', excludeWorkoutId!))
       .orderBy('strength_workout.started_at')
       .orderBy('strength_block.position')
       .orderBy('strength_set.position')
-      .execute() as Promise<HistorySet[]>;
+      .execute();
   }
 
   /**
@@ -687,26 +646,7 @@ export class StrengthRepository {
     if (latest.length === 0) {
       return [];
     }
-    return this.db
-      .selectFrom('strength_set')
-      .innerJoin('strength_block', 'strength_block.id', 'strength_set.block_id')
-      .innerJoin('strength_workout', 'strength_workout.id', 'strength_block.workout_id')
-      .select([
-        'strength_block.exercise_id',
-        'strength_workout.id as workout_id',
-        'strength_workout.name as workout_name',
-        'strength_workout.activity_id',
-        'strength_workout.started_at',
-        'strength_set.kind',
-        'strength_set.weight_kg',
-        'strength_set.entered_unit',
-        'strength_set.reps',
-        'strength_set.duration_seconds',
-        'strength_set.distance_m',
-        'strength_set.rpe',
-        'strength_set.rir',
-        'strength_set.failed',
-      ])
+    return this.historySets()
       .where((eb) =>
         eb.or(
           latest.map((row) =>
@@ -720,7 +660,7 @@ export class StrengthRepository {
       .where('strength_set.completed_at', 'is not', null)
       .orderBy('strength_block.position')
       .orderBy('strength_set.position')
-      .execute() as Promise<HistorySet[]>;
+      .execute();
   }
 
   /**
@@ -1114,10 +1054,7 @@ export class StrengthRepository {
       .execute();
   }
 
-  createLiveActivity(
-    executor: KondisExecutor,
-    values: { userId: string; workoutId: string; startedAt: Date; progress: unknown },
-  ) {
+  createLiveActivity(executor: KondisExecutor, values: { userId: string; workoutId: string; startedAt: Date }) {
     return executor
       .insertInto('live_activity')
       .values({
@@ -1129,7 +1066,6 @@ export class StrengthRepository {
         elapsed_seconds: 0,
         distance_meters: 0,
         last_sequence: 0,
-        progress: jsonb(values.progress),
       })
       .returning('id')
       .executeTakeFirstOrThrow();
@@ -1154,11 +1090,10 @@ export class StrengthRepository {
           ),
         ]),
       )
-      .where(
-        sql<boolean>`NOT EXISTS (SELECT 1 FROM user_block b WHERE (b.blocker_id = ${viewerId}::uuid AND b.blocked_id = strength_workout.user_id) OR (b.blocker_id = strength_workout.user_id AND b.blocked_id = ${viewerId}::uuid))`,
-      )
+      .where(notBlocked(viewerId, sql.ref('strength_workout.user_id')))
       .executeTakeFirst();
   }
 }
 
 export type ExerciseRow = Awaited<ReturnType<StrengthRepository['listExercises']>>[number];
+export type HistorySet = Awaited<ReturnType<StrengthRepository['listHistorySets']>>[number];

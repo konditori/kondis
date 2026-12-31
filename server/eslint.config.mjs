@@ -1,5 +1,5 @@
 import js from '@eslint/js';
-import eslintPluginPrettierRecommended from 'eslint-plugin-prettier/recommended';
+import eslintConfigPrettier from 'eslint-config-prettier';
 import eslintPluginUnicorn from 'eslint-plugin-unicorn';
 import globals from 'globals';
 import path from 'node:path';
@@ -28,7 +28,6 @@ const noServiceImports = {
 const noWorkerRuntimeImports = {
   group: [
     'bcrypt',
-    'fast-xml-parser',
     'fit-file-parser',
     'multer',
     'node:*',
@@ -39,7 +38,6 @@ const noWorkerRuntimeImports = {
     'src/repositories/database.repository',
     'src/api/node',
     'src/composition.node',
-    'src/imports/*',
     'src/workers/*',
     'ws',
   ],
@@ -48,7 +46,7 @@ const noWorkerRuntimeImports = {
 
 export default typescriptEslint.config([
   eslintPluginUnicorn.configs.recommended,
-  eslintPluginPrettierRecommended,
+  eslintConfigPrettier,
   js.configs.recommended,
   typescriptEslint.configs.recommended,
   {
@@ -71,9 +69,6 @@ export default typescriptEslint.config([
     },
 
     rules: {
-      '@typescript-eslint/interface-name-prefix': 'off',
-      '@typescript-eslint/explicit-function-return-type': 'off',
-      '@typescript-eslint/explicit-module-boundary-types': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-floating-promises': 'error',
       'unicorn/name-replacements': 'off',
@@ -89,7 +84,6 @@ export default typescriptEslint.config([
       'unicorn/no-unreadable-for-of-expression': 'off',
       'unicorn/no-break-in-nested-loop': 'off',
       'unicorn/no-top-level-assignment-in-function': 'off',
-      'unicorn/prefer-uint8array-base64': 'off',
       'unicorn/max-nested-calls': 'off',
       'unicorn/no-declarations-before-early-exit': 'off',
       'unicorn/no-unreadable-object-destructuring': 'off',
@@ -108,7 +102,6 @@ export default typescriptEslint.config([
       '@typescript-eslint/require-await': 'error',
       curly: 2,
       'eol-last': ['error', 'always'],
-      'prettier/prettier': 0,
       'object-shorthand': ['error', 'always'],
       'no-restricted-imports': ['error', { patterns: [noRelativeImports] }],
       '@typescript-eslint/no-unused-vars': [

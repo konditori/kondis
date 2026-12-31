@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { ActivityType, StreamType } from 'src/enum';
+import { StreamType } from 'src/enum';
 import type { FitMessages, ParsedActivity } from 'src/types';
 import { computeRunningBestEfforts } from 'src/utils/best-effort';
-import { FitParseError, fitSport, fitTimestamp, parseFitMessages, toSemicircles } from 'src/utils/fit';
+import { FitParseError, parseFitMessages } from 'src/utils/fit';
 
 const START = new Date('2015-06-22T08:00:00.000Z');
 const at = (offsetS: number) => new Date(START.getTime() + offsetS * 1000);
@@ -14,35 +14,6 @@ const LON_SEMICIRCLES = 140_000_000;
 
 const findStream = (activity: ParsedActivity, type: StreamType): number[] | undefined =>
   activity.streams.find((stream) => stream.type === type)?.data;
-
-describe('fitSport', () => {
-  it.each([
-    [ActivityType.Run, { sport: 1, subSport: 0 }],
-    [ActivityType.TrailRun, { sport: 1, subSport: 3 }],
-    [ActivityType.Ride, { sport: 2, subSport: 7 }],
-    [ActivityType.GravelRide, { sport: 2, subSport: 11 }],
-    [ActivityType.Swim, { sport: 5, subSport: 0 }],
-    [ActivityType.WeightTraining, { sport: 4, subSport: 20 }],
-    [ActivityType.VirtualRun, { sport: 1, subSport: 1 }],
-  ])('maps %s to FIT sport values', (activityType, expected) => {
-    expect(fitSport(activityType)).toEqual(expected);
-  });
-});
-
-describe('FIT encoding helpers', () => {
-  it('encodes timestamps from the FIT epoch', () => {
-    expect(fitTimestamp(new Date('1989-12-31T00:00:00.000Z'))).toBe(0);
-    expect(fitTimestamp(new Date('1990-01-01T00:00:00.000Z'))).toBe(86_400);
-  });
-
-  it.each([
-    [0, 0],
-    [59.329199, 707_824_915],
-    [-122.4194, -1_460_520_332],
-  ])('converts %s degrees to FIT semicircles', (degrees, expected) => {
-    expect(toSemicircles(degrees)).toBe(expected);
-  });
-});
 
 describe('parseFitMessages', () => {
   it('prefers device session summaries over stream-derived values', () => {

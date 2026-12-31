@@ -40,7 +40,6 @@ import {
   NotFoundError,
   type AppError,
 } from 'src/errors';
-import type { StrengthProgressRepository } from 'src/repositories/strength-progress.repository';
 import type { ExerciseRow, HistorySet, StrengthRepository } from 'src/repositories/strength.repository';
 import type { StrengthWorkoutTable } from 'src/schema/tables/strength-workout.table';
 import { BaseService, type BaseServiceDeps } from 'src/services/base.service';
@@ -63,6 +62,7 @@ import {
   type TakeoutRoutine,
   type TakeoutWorkout,
 } from 'src/strength/kondis-import';
+import { exerciseProgress } from 'src/strength/progress';
 import {
   equipmentFromName,
   exerciseNameKey,
@@ -70,7 +70,7 @@ import {
   strengthLogExerciseKeys,
   type ImportedWorkout,
 } from 'src/strength/strengthlog-import';
-import { STRENGTH_CHECKSUM_PREFIX, type LiveStrengthProgress } from 'src/strength/types';
+import { STRENGTH_CHECKSUM_PREFIX } from 'src/strength/types';
 import {
   activeSeconds,
   buildBests,
@@ -227,11 +227,7 @@ const highestE1rms = (records: readonly { exercise_id: string; kind: RecordKind;
 export class StrengthService extends BaseService {
   private readonly strength: EffectRepository<StrengthRepository>;
 
-  constructor(
-    deps: BaseServiceDeps,
-    strength: StrengthRepository,
-    private readonly strengthProgress: StrengthProgressRepository,
-  ) {
+  constructor(deps: BaseServiceDeps, strength: StrengthRepository) {
     super(deps);
     this.strength = effectRepository(strength);
   }
@@ -398,7 +394,7 @@ export class StrengthService extends BaseService {
         activityId: set.activity_id,
         startedAt: iso(set.started_at),
       }));
-      const overall = this.strengthProgress.exerciseProgress(progressSets, formula);
+      const overall = exerciseProgress(progressSets, formula);
       const setsByWorkout = Map.groupBy(progressSets, (set) => set.workoutId);
       const workouts = new Map(history.map((set) => [set.workout_id, set]));
       const recordKinds = Map.groupBy(
@@ -415,10 +411,7 @@ export class StrengthService extends BaseService {
         };
       });
       const e1rmSeries = sessions.flatMap((session) => {
-        const best = this.strengthProgress.exerciseProgress(
-          setsByWorkout.get(session.workoutId) ?? [],
-          formula,
-        ).bestE1rm;
+        const best = exerciseProgress(setsByWorkout.get(session.workoutId) ?? [], formula).bestE1rm;
         return best
           ? [
               {
@@ -559,7 +552,6 @@ export class StrengthService extends BaseService {
             userId,
             workoutId: input.id,
             startedAt,
-            progress: emptyProgress(input.id, name),
           });
           const created = yield* this.strength.createWorkout(trx, {
             id: input.id,
@@ -576,13 +568,7 @@ export class StrengthService extends BaseService {
           if (input.routineId) {
             yield* this.strength.touchRoutine(trx, userId, input.routineId!, startedAt);
           }
-          const live = yield* this.refreshLive(
-            trx,
-            userId,
-            { workout: created, blocks, sets: seed.sets },
-            undefined,
-            true,
-          );
+          const live = yield* this.refreshLive(trx, userId, { workout: created, blocks, sets: seed.sets });
           return { workout: created, live };
         }),
       ).pipe(
@@ -1732,13 +1718,6 @@ export class StrengthService extends BaseService {
     });
   }
 
-  /**
-  The strength summary behind an activity, for the activity page and the feed.
-  */
-  getByActivityId(activityId: string) {
-    return this.strength.getWorkoutByActivityId(activityId);
-  }
-
   // ---------- routines
 
   listRoutines(userId: string): Effect.Effect<RoutineDto[], AppError> {
@@ -1913,7 +1892,6 @@ export class StrengthService extends BaseService {
       records: ReturnType<typeof findWorkoutRecords<StrengthSet>>;
       exercises: ExerciseDetails;
     },
-    force = false,
   ): Effect.Effect<LiveStrengthEvent | undefined, AppError> {
     return Effect.gen(this, function* () {
       if (!workout.live_activity_id) {
@@ -1954,7 +1932,7 @@ export class StrengthService extends BaseService {
       if (!preferences.shareLive) {
         return;
       }
-      if (!force && before && before.status === status && stableJson(before.progress) === stableJson(progress)) {
+      if (before && before.status === status && stableJson(before.progress) === stableJson(progress)) {
         return;
       }
       return {
@@ -2432,19 +2410,6 @@ const secondsBetween = (from: Date | string, to: Date | string) =>
 type ExerciseDetails = Map<string, Awaited<ReturnType<StrengthRepository['getExerciseNames']>>[number]>;
 
 const namesOf = (exercises: ExerciseDetails) => new Map([...exercises].map(([id, { name }]) => [id, name]));
-
-const emptyProgress = (workoutId: string, workoutName: string): LiveStrengthProgress => ({
-  workoutId,
-  workoutName,
-  pausedSeconds: 0,
-  pausedAt: null,
-  lastSet: null,
-  setsDone: 0,
-  setsPlanned: 0,
-  volumeKg: 0,
-  exercises: [],
-  records: [],
-});
 
 const newSet = (
   blockId: string,
