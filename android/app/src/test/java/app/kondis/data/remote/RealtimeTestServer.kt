@@ -44,6 +44,9 @@ class RealtimeTestServer : AutoCloseable {
     @Volatile
     var down = false
 
+    /** Answers a photo sent to the activity at [path], or null to leave that to [api]. */
+    var photos: (path: String, photo: String) -> MockResponse? = { _, _ -> null }
+
     /** Answers everything but the socket. */
     var api: (method: String, path: String) -> String? = { _, _ -> null }
 
@@ -144,6 +147,9 @@ class RealtimeTestServer : AutoCloseable {
             return MockResponse.Builder().webSocketUpgrade(socket).build()
         }
         requests += "${request.method} $path"
+        if (request.method == "POST" && path.endsWith("/images")) {
+            photos(path, request.body?.utf8().orEmpty())?.let { return it }
+        }
         if (path == "/api/v1/auth/activity-events-ticket") return ok("""{"token":"ticket","expiresAt":""}""")
         return apiWithQuery(request.method, request.url)?.let(::ok) ?: MockResponse.Builder().code(404).build()
     }
