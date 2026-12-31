@@ -1,6 +1,7 @@
 import type { LiveActivityDtoOutput } from '@kondis/sdk';
 import type { BrowserContext, Page, Route } from '@playwright/test';
 import { test as base, createRun, drawnCards, expect } from '../../browser/fixtures';
+import { png } from '../../fixtures/png';
 
 const origin = 'http://127.0.0.1:2396';
 const headers = { origin };
@@ -188,6 +189,49 @@ for (const next of ['Bo', undefined] as const) {
     await (next
       ? expect(tab.getByText('0 uploaded; 6 failed.')).toBeVisible()
       : expect(tab).toHaveURL(`${origin}/login`));
+  });
+}
+
+for (const next of ['Bo', undefined] as const) {
+  test(`stops sending photos for ${next ? 'someone else who signed in' : 'a session that ended'}`, async ({
+    page,
+    tab,
+  }) => {
+    await signIn(page, tab.context(), 'Ada');
+    const activity = await createRun(tab, 'Run with photos', Date.now());
+    // The first photo never reaches the server. Its next try does, with the other session.
+    const sent: Route[] = [];
+    await tab.route('**/api/v1/activities/*/images?*', async (route) => {
+      if (route.request().method() === 'POST') {
+        sent.push(route);
+      }
+      if (route !== sent[0]) {
+        await route.fallback();
+      }
+    });
+    await open(tab, `/activities/${activity.id}`);
+    await tab.locator('input[type=file][multiple]').setInputFiles(
+      Array.from({ length: 3 }, (_, index) => ({
+        name: `${index}.png`,
+        mimeType: 'image/png',
+        buffer: png(index),
+      })),
+    );
+    await expect.poll(() => sent.length).toBe(1);
+    await (next
+      ? signIn(page, tab.context(), next)
+      : tab.context().request.post(`${origin}/api/v1/auth/logout`, { headers }));
+    await sent[0].abort();
+
+    await expect(tab.getByText('Could not upload 0.png, 1.png, 2.png.')).toBeVisible();
+    await expect(tab.getByRole('button', { name: 'Try again', exact: true })).toBeHidden();
+    expect(sent).toHaveLength(2);
+
+    await follow(tab, '/you');
+    await (next
+      ? expect(tab.getByRole('heading', { name: `${next} Session` })).toBeVisible()
+      : expect(tab).toHaveURL(`${origin}/login`));
+    await expect(tab.getByText('Could not upload')).toHaveCount(0);
   });
 }
 
